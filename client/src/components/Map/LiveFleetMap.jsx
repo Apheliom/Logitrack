@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
+import React, { useMemo, useEffect } from 'react';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { useSocket } from '../../context/SocketContext';
 
@@ -115,6 +115,26 @@ const createDepotMarker = () => {
   });
 };
 
+// Controlador dinámico del encuadre y zoom del mapa
+const MapFocusController = ({ trailCoords, routePolyline }) => {
+  const map = useMap();
+  useEffect(() => {
+    if (!map) return;
+    if (trailCoords && trailCoords.length > 0) {
+      if (trailCoords.length === 1) {
+        map.setView(trailCoords[0], 16, { animate: true });
+      } else {
+        const bounds = L.latLngBounds(trailCoords);
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16, animate: true });
+      }
+    } else if (routePolyline && routePolyline.length > 1) {
+      const bounds = L.latLngBounds(routePolyline);
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15, animate: true });
+    }
+  }, [map, trailCoords, routePolyline]);
+  return null;
+};
+
 export const LiveFleetMap = ({
   orders = [],
   drivers = [],
@@ -128,8 +148,17 @@ export const LiveFleetMap = ({
 
   // Coordenadas procesadas para el rastro forense del conductor en disputa
   const trailCoords = useMemo(() => {
-    if (!disputeTrail || !Array.isArray(disputeTrail) || disputeTrail.length === 0) return null;
-    return disputeTrail
+    if (!disputeTrail) return null;
+    let list = disputeTrail;
+    if (typeof list === 'string') {
+      try {
+        list = JSON.parse(list);
+      } catch {
+        return null;
+      }
+    }
+    if (!Array.isArray(list) || list.length === 0) return null;
+    return list
       .map(p => {
         if (Array.isArray(p)) return [Number(p[0]), Number(p[1])];
         if (p.lat && p.lng) return [Number(p.lat), Number(p.lng)];
@@ -210,6 +239,9 @@ export const LiveFleetMap = ({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
         />
+
+        {/* Re-encuadre y zoom automático al seleccionar rastro forense o ruta */}
+        <MapFocusController trailCoords={trailCoords} routePolyline={routePolyline} />
 
         {/* Depósito Central */}
         <Marker position={depotCoords} icon={createDepotMarker()}>

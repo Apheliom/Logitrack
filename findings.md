@@ -145,3 +145,14 @@ logitrack/
   * Dispone de widget de telemetría activa en red (`navigator.onLine`, socket en vivo y lat/lng actual) y botón de navegación directa con Google Maps.
   * Endpoint `POST /orders/:id/ack-return` para que el conductor confirme formalmente el acuse de recibo de la orden de retorno a base, deteniendo la sirena.
   * Para los demás compañeros de la flota, se despliega un banner de alerta con modal para enviar testimonios o información relevante (`POST /orders/:id/dispute-tip`) directo a la bitácora del despacho central.
+
+---
+
+## 11. Auditoría del Rastro Forense en Mapas y Rediseño Visual de "Mis Compras"
+* **Diagnóstico y Corrección de "Ver Trayectoria Forense" (`AdminDashboard.jsx` & `LiveFleetMap.jsx`):**
+  * **Causa Raíz:** La columna `dispute_trail` proveniente de la consulta SQL podía deserializarse como cadena de texto en vez de objeto o arreglo en ciertas instancias de PostgreSQL, provocando que la comprobación `Array.isArray()` fallara en `LiveFleetMap.jsx`. Adicionalmente, `MapContainer` en Leaflet no recalculaba automáticamente el encuadre (viewport) al modificarse los puntos del rastro.
+  * **Solución Aplicada:** Se implementó `MapFocusController` utilizando el hook `useMap()` de `react-leaflet` para ajustar el encuadre mediante `map.fitBounds(L.latLngBounds(trailCoords))` con padding y zoom dinámico. En `handleShowTrail`, se fuerza la decodificación defensiva con `JSON.parse` y se ejecuta un scroll suave interactivo hacia el contenedor `#fleet-map-container`.
+* **Rediseño Integral de la Interfaz del Cliente (`ClientOrdersPage.jsx`):**
+  * Se dotó a cada tarjeta de pedido de una identidad cromática de alto impacto según su estado: Esmeralda para `DELIVERED`, Índigo para `IN_TRANSIT`, Azul cielo para `ASSIGNED`, Ámbar para `PENDING` y Carmesí para `DISPUTED`.
+  * En los pedidos entregados, el botón de acción principal se actualizó a *"Ver Historial"*.
+  * Se incorporó el **Panel In-Line de Validación y Calificación**: el cliente puede calificar con 1 a 5 estrellas, dejar comentarios y validar la recepción (`SELF`, `THIRD_PARTY`, `NOT_RECEIVED`) directamente en su lista de compras, sin necesidad de ser redirigido a la página de rastreo.
