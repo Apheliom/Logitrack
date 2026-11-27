@@ -1,3 +1,5 @@
+const db = require('../config/db');
+
 module.exports = (io) => {
   io.on('connection', (socket) => {
     console.log(`[Socket.io] Nuevo cliente conectado: ${socket.id}`);
@@ -16,12 +18,25 @@ module.exports = (io) => {
     });
 
     // Emisión directa de GPS desde el móvil del repartidor
-    socket.on('driver:send_gps', (data) => {
+    socket.on('driver:send_gps', async (data) => {
       // data: { driver_id, lat, lng, timestamp }
       io.emit('telemetry:driver_location', {
         ...data,
         received_at: new Date().toISOString()
       });
+
+      if (data && data.driver_id && data.lat && data.lng) {
+        try {
+          await db.query(
+            `UPDATE drivers SET current_lat = $1, current_lng = $2, last_ping = NOW() WHERE id = $3`,
+            [data.lat, data.lng, data.driver_id]
+          );
+          await db.query(
+            `INSERT INTO driver_location_history (driver_id, lat, lng) VALUES ($1, $2, $3)`,
+            [data.driver_id, data.lat, data.lng]
+          );
+        } catch (_) {}
+      }
     });
 
     socket.on('disconnect', () => {

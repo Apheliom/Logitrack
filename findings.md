@@ -126,3 +126,22 @@ logitrack/
   * Formulario de validación de 3 opciones: `SELF` ("Fui yo personalmente"), `THIRD_PARTY` ("Tercero autorizado") y `NOT_RECEIVED` ("¡ALERTA! Yo NO lo recibí / Firma desconocida").
   * Si se selecciona `NOT_RECEIVED`, el backend (`orderController.js`) actualiza `is_disputed = true`, congela la telemetría actual del repartidor (`dispute_lat`, `dispute_lng`), inserta una entrada de auditoría forense en `order_status_logs` y emite el evento socket `alert:delivery_dispute` en tiempo real a administradores y al terminal del conductor.
 * **Superposición de Modales (Portal React):** El modal de edición de datos de conductores en `AdminDriversPage.jsx` fue reestructurado utilizando `createPortal(..., document.body)` con índice `z-[9999]`, eliminando el problema de corte visual y garantizando que el fondo oscuro cubra completamente la barra de navegación superior.
+
+---
+
+## 10. Sistema de Notificaciones, Rastro Forense y Protocolo de Retorno de Chofer
+* **Centro de Notificaciones Unificado (`NotificationMenu.jsx`):**
+  * Integrado en la barra superior `Navbar.jsx` para todos los roles con contador reactivo de no leídas (`system_notifications`).
+  * Conexión Socket.io en tiempo real a los canales `notification:new` y `alert:delivery_dispute`.
+  * Generador acústico pericial con la API nativa `AudioContext` para alertas de dos tonos en eventos de disputa.
+* **Historial de Telemetría Satelital (`driver_location_history`):**
+  * Almacenamiento continuo de las coordenadas del chofer en cada emisión socket `driver:send_gps` y llamadas al endpoint `POST /drivers/:id/location`.
+  * Al confirmarse un reporte `NOT_RECEIVED`, se extrae el snapshot cronológico de los últimos 30 puntos en la columna `dispute_trail` de la orden y se expone en `GET /drivers/:driverId/history`.
+  * Visualización en `LiveFleetMap.jsx` mediante polilínea roja punteada (`#ef4444`) con marcadores interactivos de las coordenadas previas a la presunta entrega.
+* **Garantía de Polilínea Azul en Modo "En Ruta":**
+  * En `LiveFleetMap.jsx`, se asegura el cálculo determinista del recorrido conectando el Almacén Central de Cabudare, las coordenadas en vivo de los conductores asignados y los destinos en tránsito, mostrándose siempre que el filtro sea `IN_TRANSIT` o `ALL`.
+* **Protocolo de Retorno al Almacén y Alarma Cada 5 Segundos en `DriverView.jsx`:**
+  * Si un chofer tiene un pedido disputado, se activa un ciclo de alarma sonora/visual cada 5 segundos exigiendo retorno inmediato al Almacén Central (`10.0305, -69.2635`).
+  * Dispone de widget de telemetría activa en red (`navigator.onLine`, socket en vivo y lat/lng actual) y botón de navegación directa con Google Maps.
+  * Endpoint `POST /orders/:id/ack-return` para que el conductor confirme formalmente el acuse de recibo de la orden de retorno a base, deteniendo la sirena.
+  * Para los demás compañeros de la flota, se despliega un banner de alerta con modal para enviar testimonios o información relevante (`POST /orders/:id/dispute-tip`) directo a la bitácora del despacho central.

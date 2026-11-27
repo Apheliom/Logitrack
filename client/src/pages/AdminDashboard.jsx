@@ -9,7 +9,7 @@ import { MetricCard } from '../components/UI/MetricCard';
 import {
   Package, Truck, CheckCircle2, Clock, Play, Square,
   Plus, RefreshCw, ArrowUpRight, ArrowRight, Search, Filter, ShoppingBag,
-  AlertTriangle, ShieldAlert
+  AlertTriangle, ShieldAlert, MessageSquare, MapPin, X
 } from 'lucide-react';
 
 export const AdminDashboard = () => {
@@ -23,6 +23,10 @@ export const AdminDashboard = () => {
   const [mapFilterDriver, setMapFilterDriver] = useState('ALL');
   const [mapSearch, setMapSearch] = useState('');
   const [disputeAlerts, setDisputeAlerts] = useState([]);
+  const [selectedDisputeTrail, setSelectedDisputeTrail] = useState(null);
+  const [tipsModalOrder, setTipsModalOrder] = useState(null);
+  const [tipsList, setTipsList] = useState([]);
+  const [loadingTips, setLoadingTips] = useState(false);
   const { socket } = useSocket();
 
   const loadAll = async () => {
@@ -34,7 +38,28 @@ export const AdminDashboard = () => {
         api.get('/routes/active'),
         api.get('/routes/simulator/status'),
       ]);
-      if (oRes.success) setOrders(oRes.orders || []);
+      if (oRes.success) {
+        setOrders(oRes.orders || []);
+        // Extraer órdenes en disputa para mantener las alarmas rojas activas
+        const disputed = (oRes.orders || []).filter(o => o.is_disputed);
+        if (disputed.length > 0) {
+          setDisputeAlerts(disputed.map(d => ({
+            order_id: d.id,
+            tracking_number: d.tracking_number,
+            client_name: d.client_name,
+            client_phone: d.client_phone,
+            driver_id: d.assigned_driver_id,
+            driver_name: d.driver_name || 'Conductor Asignado',
+            driver_phone: d.driver_phone,
+            driver_lat: d.dispute_lat ? Number(d.dispute_lat) : (d.dest_lat ? Number(d.dest_lat) : null),
+            driver_lng: d.dispute_lng ? Number(d.dispute_lng) : (d.dest_lng ? Number(d.dest_lng) : null),
+            reason: d.dispute_reason,
+            disputed_at: d.disputed_at,
+            dispute_trail: d.dispute_trail,
+            driver_return_ack: d.driver_return_ack
+          })));
+        }
+      }
       if (dRes.success) setDrivers(dRes.drivers || []);
       if (rRes.success && rRes.routes.length) setActiveRoute(rRes.routes[0]);
       if (sRes.success) setSimRunning(sRes.simulator.isRunning);
@@ -49,7 +74,15 @@ export const AdminDashboard = () => {
       socket.on('order:updated',  o => setOrders(p => p.map(x => x.id === o.id ? { ...x, ...o } : x)));
       socket.on('route:generated', ({ route }) => setActiveRoute(route));
       socket.on('alert:delivery_dispute', (alertData) => {
-        setDisputeAlerts(prev => [alertData, ...prev]);
+        setDisputeAlerts(prev => [alertData, ...prev.filter(a => a.order_id !== alertData.order_id)]);
+      });
+      socket.on('driver:return_acknowledged', (ackData) => {
+        setDisputeAlerts(prev => prev.map(a =>
+          a.order_id === ackData.order_id ? { ...a, driver_return_ack: true, acknowledged_at: ackData.acknowledged_at } : a
+        ));
+      });
+      socket.on('dispute:tip_received', (tipData) => {
+        setTipsList(prev => [tipData, ...prev]);
       });
     }
     return () => {
@@ -58,6 +91,8 @@ export const AdminDashboard = () => {
         socket.off('order:updated');
         socket.off('route:generated');
         socket.off('alert:delivery_dispute');
+        socket.off('driver:return_acknowledged');
+        socket.off('dispute:tip_received');
       }
     };
   }, [socket]);
@@ -65,6 +100,41 @@ export const AdminDashboard = () => {
   const toggleSim = async () => {
     const r = await api.post('/routes/simulator/toggle', { action: simRunning ? 'stop' : 'start' });
     if (r.success) setSimRunning(r.simulator.isRunning);
+  };
+
+  const handleOpenTips = async (orderId, trackingNumber) => {
+    try {
+      setLoadingTips(true);
+      setTipsModalOrder({ orderId, trackingNumber });
+      const res = await api.get(`/orders/${orderId}/dispute-tips`);
+      if (res.success) {
+        setTipsList(res.tips || []);
+      }
+    } catch (_) {
+      setTipsList([]);
+    } finally {
+      setLoadingTips(false);
+    }
+  };
+
+  const handleShowTrail = async (alt) => {
+    setMapSearch(alt.tracking_number);
+    if (alt.dispute_trail && alt.dispute_trail.length > 0) {
+      setSelectedDisputeTrail(alt.dispute_trail);
+    } else if (alt.driver_id) {
+      try {
+        const histRes = await api.get(`/drivers/${alt.driver_id}/history`);
+        if (histRes.success && histRes.history && histRes.history.length > 0) {
+          setSelectedDisputeTrail(histRes.history);
+        } else if (alt.driver_lat && alt.driver_lng) {
+          setSelectedDisputeTrail([[alt.driver_lat, alt.driver_lng]]);
+        }
+      } catch (_) {
+        if (alt.driver_lat && alt.driver_lng) {
+          setSelectedDisputeTrail([[alt.driver_lat, alt.driver_lng]]);
+        }
+      }
+    }
   };
 
   const metrics = {
@@ -119,33 +189,57 @@ export const AdminDashboard = () => {
               <ShieldAlert className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-bold text-rose-800 uppercase tracking-wider">¡Alerta Crítica: Entrega Disputada por Cliente!</span>
                 <span className="text-[10px] font-mono font-bold bg-rose-200 text-rose-900 px-2.5 py-0.5 rounded-full">{alt.tracking_number}</span>
+                {alt.driver_return_ack ? (
+                  <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full">
+                    Conductor confirmó: En retorno a Almacén Central
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full">
+                    Aviso cada 5s activo: Esperando acuse de chofer
+                  </span>
+                )}
               </div>
               <p className="text-xs text-rose-900 mt-1 font-medium leading-relaxed">
                 El cliente <strong className="font-bold">{alt.client_name}</strong> ({alt.client_phone}) declara formalmente <strong>NO HABER RECIBIDO</strong> el pedido y no reconocer la firma registrada.
               </p>
-              <div className="text-[11px] text-rose-700 font-medium mt-1 flex flex-wrap gap-x-3">
+              <div className="text-[11px] text-rose-700 font-medium mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>Chofer Asignado: <strong>{alt.driver_name}</strong> ({alt.driver_phone || 'Sin teléfono'})</span>
                 <span>•</span>
-                <span>Coordenadas GPS Congeladas: <strong>{alt.driver_lat?.toFixed(4)}, {alt.driver_lng?.toFixed(4)}</strong></span>
+                <span>Coordenadas Congeladas: <strong>{alt.driver_lat?.toFixed(4)}, {alt.driver_lng?.toFixed(4)}</strong></span>
+                {selectedDisputeTrail && (
+                  <>
+                    <span>•</span>
+                    <span className="text-blue-700 font-bold bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200">
+                      Rastro forense proyectado en mapa ({selectedDisputeTrail.length} puntos)
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2 self-end md:self-center shrink-0">
-            {alt.driver_lat && alt.driver_lng && (
-              <button
-                onClick={() => {
-                  setMapSearch(alt.tracking_number);
-                }}
-                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition shadow-xs"
-              >
-                Rastrear en Mapa
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-2 self-end md:self-center shrink-0">
             <button
-              onClick={() => setDisputeAlerts(prev => prev.filter((_, i) => i !== idx))}
+              onClick={() => handleShowTrail(alt)}
+              className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition shadow-xs flex items-center gap-1.5"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>Ver Trayectoria Forense</span>
+            </button>
+            <button
+              onClick={() => handleOpenTips(alt.order_id, alt.tracking_number)}
+              className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition shadow-xs flex items-center gap-1.5"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Aportes Flota</span>
+            </button>
+            <button
+              onClick={() => {
+                setDisputeAlerts(prev => prev.filter((_, i) => i !== idx));
+                setSelectedDisputeTrail(null);
+              }}
               className="px-3.5 py-2 bg-white border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-semibold rounded-xl transition"
             >
               Atendido
@@ -247,6 +341,7 @@ export const AdminDashboard = () => {
             orders={mapFilteredOrders}
             drivers={mapFilteredDrivers}
             activeRoute={filterStatus === 'PENDING' || filterStatus === 'DELIVERED' ? null : activeRoute}
+            disputeTrail={selectedDisputeTrail}
             center={[10.0305, -69.2635]}
             zoom={13}
           />
@@ -382,6 +477,77 @@ export const AdminDashboard = () => {
       </div>
 
       <CreateOrderModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onOrderCreated={o => setOrders(p => [o, ...p])} drivers={drivers} />
+
+      {/* Modal de Aportes de la Flota para Órdenes en Disputa */}
+      {tipsModalOrder && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative animate-in zoom-in-95 duration-150 max-h-[85vh] flex flex-col">
+            <button
+              onClick={() => setTipsModalOrder(null)}
+              className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 p-1.5 rounded-full hover:bg-slate-100 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-2.5 bg-amber-50 text-amber-600 rounded-2xl">
+                <MessageSquare className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Aportes de Información de Flota
+                </h3>
+                <p className="text-xs text-slate-500 font-mono">
+                  Guía: {tipsModalOrder.trackingNumber}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-3 pr-1 text-xs">
+              {loadingTips ? (
+                <div className="py-8 text-center text-slate-400">
+                  <div className="w-5 h-5 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                  <span>Cargando aportes de conductores...</span>
+                </div>
+              ) : tipsList.length === 0 ? (
+                <div className="py-8 text-center text-slate-400 space-y-1">
+                  <MessageSquare className="w-7 h-7 mx-auto text-slate-300 mb-1" />
+                  <p className="font-semibold text-slate-700">Sin aportes de flota todavía</p>
+                  <p className="text-[11px] max-w-xs mx-auto">
+                    Los compañeros conductores tienen habilitada la alarma para aportar datos si vieron el vehículo o la entrega.
+                  </p>
+                </div>
+              ) : (
+                tipsList.map((tip) => (
+                  <div key={tip.id} className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                        <span>{tip.driver_name || 'Conductor de Flota'}</span>
+                      </span>
+                      <span className="text-slate-400">
+                        {new Date(tip.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                    <p className="text-slate-700 leading-relaxed font-medium">
+                      "{tip.tip_text}"
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 flex justify-end">
+              <button
+                onClick={() => setTipsModalOrder(null)}
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition shadow-xs"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

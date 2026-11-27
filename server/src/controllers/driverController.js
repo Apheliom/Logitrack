@@ -58,6 +58,14 @@ const updateDriverLocation = async (req, res) => {
 
     const updatedDriver = result.rows[0];
 
+    // Registrar en el histórico de telemetría (migas de pan para auditoría)
+    try {
+      await db.query(
+        `INSERT INTO driver_location_history (driver_id, lat, lng) VALUES ($1, $2, $3)`,
+        [driverId, lat, lng]
+      );
+    } catch (_) {}
+
     // Emitir telemetría vía Socket.io para que el mapa del despachador y el cliente se actualicen en vivo
     if (req.app.get('io')) {
       req.app.get('io').emit('telemetry:driver_location', {
@@ -265,10 +273,39 @@ const updateDriverAdminProfile = async (req, res) => {
   }
 };
 
+const getDriverLocationHistory = async (req, res) => {
+  try {
+    const { driverId } = req.params;
+    const limit = parseInt(req.query.limit, 10) || 30;
+
+    const result = await db.query(
+      `SELECT lat, lng, recorded_at
+       FROM driver_location_history
+       WHERE driver_id = $1
+       ORDER BY recorded_at DESC
+       LIMIT $2`,
+      [driverId, limit]
+    );
+
+    return res.status(200).json({
+      success: true,
+      history: result.rows
+    });
+  } catch (err) {
+    console.error('[DriverController.getDriverLocationHistory Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al consultar historial de ubicaciones.',
+      error: err.message
+    });
+  }
+};
+
 module.exports = {
   getAllDrivers,
   updateDriverLocation,
   updateDriverStatus,
   getDriversAdminOverview,
-  updateDriverAdminProfile
+  updateDriverAdminProfile,
+  getDriverLocationHistory
 };

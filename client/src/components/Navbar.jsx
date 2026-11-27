@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { LogiTrackLogo } from './Brand/LogiTrackLogo';
+import { NotificationMenu } from './Notifications/NotificationMenu';
 import { LogOut, Radio, Package, Navigation, LayoutDashboard, ShoppingBag, BarChart3, ClipboardList, Truck } from 'lucide-react';
 
 export const Navbar = () => {
@@ -67,6 +68,9 @@ export const Navbar = () => {
 
         {/* Right side status and profile */}
         <div className="flex items-center gap-3">
+
+          {/* Centro de Notificaciones en Vivo */}
+          <NotificationMenu />
 
           {/* User profile */}
           <div className="flex items-center gap-2.5">

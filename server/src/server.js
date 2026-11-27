@@ -9,6 +9,7 @@ const authRoutes = require('./routes/authRoutes');
 const orderRoutes = require('./routes/orderRoutes');
 const driverRoutes = require('./routes/driverRoutes');
 const routeRoutes = require('./routes/routeRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
 const initTrackingSocket = require('./sockets/trackingSocket');
 const gpsSimulator = require('./services/gpsSimulator');
 
@@ -62,6 +63,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/drivers', driverRoutes);
 app.use('/api/routes', routeRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // Servir frontend compilado de React (client/dist) en producción
 const path = require('path');

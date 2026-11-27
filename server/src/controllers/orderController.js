@@ -513,10 +513,12 @@ const submitOrderFeedback = async (req, res) => {
 
     const isDispute = (confirmed_by_client === false && relationship === 'NOT_RECEIVED') || relationship === 'NOT_RECEIVED';
 
-    // Si es disputa (el cliente afirma no haber firmado ni recibido), capturar telemetría del chofer
+    // Si es disputa (el cliente afirma no haber firmado ni recibido), capturar telemetría y migas de pan del chofer
     let driverGps = { lat: null, lng: null, full_name: 'Conductor', phone: null, driver_id: null };
+    let disputeTrail = [];
+
     const orderInfo = await db.query(
-      `SELECT o.id, o.assigned_driver_id, o.client_name, o.client_phone,
+      `SELECT o.id, o.assigned_driver_id, o.client_name, o.client_phone, o.dest_lat, o.dest_lng,
               d.current_lat, d.current_lng, u.full_name AS driver_name, u.phone AS driver_phone
        FROM orders o
        LEFT JOIN drivers d ON o.assigned_driver_id = d.id
@@ -534,8 +536,27 @@ const submitOrderFeedback = async (req, res) => {
         full_name: row.driver_name || 'Conductor',
         phone: row.driver_phone,
         client_name: row.client_name,
-        client_phone: row.client_phone
+        client_phone: row.client_phone,
+        dest_lat: row.dest_lat,
+        dest_lng: row.dest_lng
       };
+
+      if (isDispute && row.assigned_driver_id) {
+        try {
+          const trailRes = await db.query(
+            `SELECT lat, lng, recorded_at
+             FROM driver_location_history
+             WHERE driver_id = $1
+             ORDER BY recorded_at DESC
+             LIMIT 30`,
+            [row.assigned_driver_id]
+          );
+          disputeTrail = trailRes.rows.reverse();
+          if (disputeTrail.length === 0 && row.current_lat && row.current_lng) {
+            disputeTrail = [{ lat: row.current_lat, lng: row.current_lng, recorded_at: new Date().toISOString() }];
+          }
+        } catch (_) {}
+      }
     }
 
     const result = await db.query(
@@ -550,11 +571,12 @@ const submitOrderFeedback = async (req, res) => {
            dispute_lat = $7,
            dispute_lng = $8,
            disputed_at = CASE WHEN $5 THEN NOW() ELSE NULL END,
+           dispute_trail = CASE WHEN $5 THEN $9::jsonb ELSE dispute_trail END,
            updated_at = NOW()
-       WHERE tracking_number = $9
+       WHERE tracking_number = $10
        RETURNING id, tracking_number, status, client_confirmed_received, client_recipient_relationship,
                  client_rating, client_feedback, client_feedback_at, is_disputed, dispute_reason,
-                 dispute_lat, dispute_lng, disputed_at`,
+                 dispute_lat, dispute_lng, disputed_at, dispute_trail, driver_return_ack`,
       [
         !isDispute && confirmed_by_client !== undefined ? Boolean(confirmed_by_client) : !isDispute,
         relationship || 'SELF',
@@ -564,6 +586,7 @@ const submitOrderFeedback = async (req, res) => {
         isDispute ? (feedback ? feedback.trim() : 'Cliente desconoce la entrega física y declara no haber firmado.') : null,
         isDispute ? driverGps.lat : null,
         isDispute ? driverGps.lng : null,
+        JSON.stringify(disputeTrail),
         trackingNumber.trim()
       ]
     );
@@ -584,9 +607,26 @@ const submitOrderFeedback = async (req, res) => {
          VALUES ($1, 'DELIVERED', 'DISPUTED', $2)`,
         [
           updatedOrder.id,
-          `ALERTA FORENSE CRÍTICA: Cliente reporta NO haber recibido el paquete y no reconoce la firma. Coordenadas GPS del conductor registradas: (${driverGps.lat}, ${driverGps.lng}). Conductor: ${driverGps.full_name} (${driverGps.phone}).`
+          `ALERTA FORENSE CRÍTICA: Cliente reporta NO haber recibido el paquete y no reconoce la firma. Coordenadas GPS del conductor registradas: (${driverGps.lat}, ${driverGps.lng}). Conductor: ${driverGps.full_name} (${driverGps.phone}). Puntos de trayectoria capturados: ${disputeTrail.length}.`
         ]
       );
+
+      // Crear notificación persistente en el sistema
+      try {
+        const notifRes = await db.query(
+          `INSERT INTO system_notifications (role_target, title, message, type, reference_id)
+           VALUES ('ALL', $1, $2, 'DISPUTE', $3)
+           RETURNING *`,
+          [
+            `¡Alerta Roja! Guía ${updatedOrder.tracking_number} Disputada`,
+            `El cliente ${driverGps.client_name} desconoce la entrega y firma. Chofer: ${driverGps.full_name}. Se requiere retorno inmediato al almacén central.`,
+            updatedOrder.tracking_number
+          ]
+        );
+        if (req.app.get('io') && notifRes.rows.length > 0) {
+          req.app.get('io').emit('notification:new', notifRes.rows[0]);
+        }
+      } catch (_) {}
     }
 
     // Transmitir vía Socket.io para actualización instantánea
@@ -594,7 +634,7 @@ const submitOrderFeedback = async (req, res) => {
       req.app.get('io').to(`tracking_${updatedOrder.tracking_number}`).emit('tracking:order_update', updatedOrder);
       req.app.get('io').emit('order:feedback_submitted', updatedOrder);
 
-      // Si hay alerta de entrega desconocida/falsificación de firma, emitir a despachadores y conductor
+      // Si hay alerta de entrega desconocida/falsificación de firma, emitir a despachadores y flota de conductores
       if (isDispute) {
         req.app.get('io').emit('alert:delivery_dispute', {
           order_id: updatedOrder.id,
@@ -606,8 +646,11 @@ const submitOrderFeedback = async (req, res) => {
           driver_phone: driverGps.phone,
           driver_lat: driverGps.lat,
           driver_lng: driverGps.lng,
+          dest_lat: driverGps.dest_lat,
+          dest_lng: driverGps.dest_lng,
           reason: updatedOrder.dispute_reason,
-          disputed_at: updatedOrder.disputed_at || new Date().toISOString()
+          disputed_at: updatedOrder.disputed_at || new Date().toISOString(),
+          dispute_trail: disputeTrail
         });
       }
     }
@@ -685,6 +728,170 @@ const getProductCatalogStats = async (req, res) => {
   }
 };
 
+// Aporte de información relevante por compañeros de flota sobre una entrega en disputa
+const submitDisputePeerTip = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { tip_text } = req.body;
+
+    if (!tip_text || !tip_text.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'El texto del aporte o información es requerido.'
+      });
+    }
+
+    // Identificar al chofer que aporta
+    const driverRes = await db.query(
+      `SELECT d.id AS driver_id, u.full_name
+       FROM users u
+       LEFT JOIN drivers d ON d.user_id = u.id
+       WHERE u.id = $1`,
+      [req.user.id]
+    );
+
+    const driverName = driverRes.rows[0]?.full_name || req.user.full_name || 'Conductor de Flota';
+    const driverId = driverRes.rows[0]?.driver_id || null;
+
+    const tipInsert = await db.query(
+      `INSERT INTO dispute_peer_tips (order_id, driver_id, driver_name, tip_text)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, order_id, driver_id, driver_name, tip_text, created_at`,
+      [id, driverId, driverName, tip_text.trim()]
+    );
+
+    const newTip = tipInsert.rows[0];
+
+    // Registrar en bitácora inmutable
+    await db.query(
+      `INSERT INTO order_status_logs (order_id, previous_status, new_status, notes)
+       VALUES ($1, 'DISPUTED', 'DISPUTED', $2)`,
+      [
+        id,
+        `APORTE DE FLOTA RECIBIDO: ${driverName} aportó información relevante: "${tip_text.trim()}"`
+      ]
+    );
+
+    // Notificar en tiempo real
+    if (req.app.get('io')) {
+      req.app.get('io').emit('dispute:tip_received', newTip);
+      req.app.get('io').emit('notification:new', {
+        id: newTip.id,
+        title: 'Nuevo aporte de compañero sobre entrega',
+        message: `${driverName}: "${tip_text.trim()}"`,
+        type: 'ALERT',
+        reference_id: id,
+        created_at: newTip.created_at
+      });
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: 'Aporte registrado exitosamente en la bitácora de la orden.',
+      tip: newTip
+    });
+  } catch (err) {
+    console.error('[OrderController.submitDisputePeerTip Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al registrar aporte sobre la disputa.',
+      error: err.message
+    });
+  }
+};
+
+const getDisputePeerTips = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await db.query(
+      `SELECT id, order_id, driver_id, driver_name, tip_text, created_at
+       FROM dispute_peer_tips
+       WHERE order_id = $1
+       ORDER BY created_at DESC`,
+      [id]
+    );
+
+    return res.status(200).json({
+      success: true,
+      tips: result.rows
+    });
+  } catch (err) {
+    console.error('[OrderController.getDisputePeerTips Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al consultar aportes de flota.',
+      error: err.message
+    });
+  }
+};
+
+// Confirmación de acuse de recibo y orden de retorno al Almacén Central por el chofer implicado
+const acknowledgeReturnOrder = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const result = await db.query(
+      `UPDATE orders
+       SET driver_return_ack = true,
+           driver_return_ack_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, tracking_number, driver_return_ack, driver_return_ack_at`,
+      [id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Orden no encontrada.'
+      });
+    }
+
+    const orderAck = result.rows[0];
+
+    // Registrar en bitácora
+    await db.query(
+      `INSERT INTO order_status_logs (order_id, previous_status, new_status, notes)
+       VALUES ($1, 'DISPUTED', 'RETURNING_TO_BASE', $2)`,
+      [
+        id,
+        `ACUSE DE RECIBO DEL CONDUCTOR: El repartidor ha confirmado formalmente la instrucción de retorno inmediato al Almacén Central (Cabudare Centro).`
+      ]
+    );
+
+    // Notificar al despacho central
+    if (req.app.get('io')) {
+      req.app.get('io').emit('driver:return_acknowledged', {
+        order_id: id,
+        tracking_number: orderAck.tracking_number,
+        acknowledged_at: orderAck.driver_return_ack_at,
+        driver_name: req.user?.full_name || 'Conductor'
+      });
+      req.app.get('io').emit('notification:new', {
+        id: `ack-${id}-${Date.now()}`,
+        title: 'Conductor en retorno a Almacén Central',
+        message: `El conductor de la guía ${orderAck.tracking_number} confirmó acuse y va en retorno a base.`,
+        type: 'STATUS',
+        reference_id: orderAck.tracking_number,
+        created_at: new Date().toISOString()
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Retorno al Almacén Central confirmado y notificado a la central de despacho.',
+      order: orderAck
+    });
+  } catch (err) {
+    console.error('[OrderController.acknowledgeReturnOrder Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al registrar acuse de retorno.',
+      error: err.message
+    });
+  }
+};
+
 module.exports = {
   getAllOrders,
   createOrder,
@@ -694,5 +901,8 @@ module.exports = {
   getMyOrders,
   getAnalyticsAndAudit,
   submitOrderFeedback,
-  getProductCatalogStats
+  getProductCatalogStats,
+  submitDisputePeerTip,
+  getDisputePeerTips,
+  acknowledgeReturnOrder
 };

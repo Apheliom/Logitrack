@@ -119,17 +119,30 @@ export const LiveFleetMap = ({
   orders = [],
   drivers = [],
   activeRoute = null,
+  disputeTrail = null,
   center = [10.0305, -69.2635],
   zoom = 13
 }) => {
   const { driverLocations } = useSocket();
   const depotCoords = [10.0305, -69.2635];
 
+  // Coordenadas procesadas para el rastro forense del conductor en disputa
+  const trailCoords = useMemo(() => {
+    if (!disputeTrail || !Array.isArray(disputeTrail) || disputeTrail.length === 0) return null;
+    return disputeTrail
+      .map(p => {
+        if (Array.isArray(p)) return [Number(p[0]), Number(p[1])];
+        if (p.lat && p.lng) return [Number(p.lat), Number(p.lng)];
+        return null;
+      })
+      .filter(p => p !== null && !isNaN(p[0]) && !isNaN(p[1]));
+  }, [disputeTrail]);
+
   // Extraer coordenadas de la polilínea (únicamente para órdenes activas en despacho o en tránsito)
   const routePolyline = useMemo(() => {
     // Si no hay órdenes en tránsito o asignadas en la vista actual, NO dibujar ruta
-    const hasActiveDeliveries = orders.some(o => o.status === 'IN_TRANSIT' || o.status === 'ASSIGNED');
-    if (!hasActiveDeliveries) {
+    const activeOrders = orders.filter(o => (o.status === 'IN_TRANSIT' || o.status === 'ASSIGNED') && o.dest_lat && o.dest_lng);
+    if (activeOrders.length === 0) {
       return null;
     }
 
@@ -145,17 +158,28 @@ export const LiveFleetMap = ({
       }
     }
 
-    // Trazar únicamente paradas que estén realmente en tránsito o asignadas
-    const inTransitStops = orders
-      .filter(o => (o.status === 'IN_TRANSIT' || o.status === 'ASSIGNED') && o.dest_lat && o.dest_lng)
-      .map(o => [Number(o.dest_lat), Number(o.dest_lng)]);
+    // Trazar conexión secuencial desde el Almacén -> Choferes activos -> Paradas
+    const stops = [depotCoords];
 
-    if (inTransitStops.length > 0) {
-      return [depotCoords, ...inTransitStops];
+    for (const o of activeOrders) {
+      if (o.assigned_driver_id) {
+        const live = driverLocations[o.assigned_driver_id];
+        const driverObj = drivers.find(d => d.id === o.assigned_driver_id);
+        const dLat = live?.lat || driverObj?.current_lat;
+        const dLng = live?.lng || driverObj?.current_lng;
+        if (dLat && dLng) {
+          stops.push([Number(dLat), Number(dLng)]);
+        }
+      }
+      stops.push([Number(o.dest_lat), Number(o.dest_lng)]);
+    }
+
+    if (stops.length > 1) {
+      return stops;
     }
 
     return null;
-  }, [activeRoute, orders]);
+  }, [activeRoute, orders, drivers, driverLocations]);
 
   const getStatusColor = (status) => {
     switch (status) {
@@ -230,6 +254,42 @@ export const LiveFleetMap = ({
                 lineJoin: 'round'
               }}
             />
+          </>
+        )}
+
+        {/* Polilínea Forense del Conductor en Disputa (Rastro Rojo con Puntos) */}
+        {trailCoords && trailCoords.length > 1 && (
+          <>
+            <Polyline
+              positions={trailCoords}
+              pathOptions={{
+                color: '#ef4444',
+                weight: 4,
+                opacity: 0.9,
+                dashArray: '6, 6',
+                lineCap: 'round',
+                lineJoin: 'round'
+              }}
+            />
+            {trailCoords.map((coord, tIdx) => (
+              <Marker
+                key={`trail-${tIdx}`}
+                position={coord}
+                icon={L.divIcon({
+                  className: 'dispute-trail-dot',
+                  html: `<div style="width:10px;height:10px;background:#ef4444;border:2px solid white;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>`,
+                  iconSize: [10, 10],
+                  iconAnchor: [5, 5]
+                })}
+              >
+                <Popup>
+                  <div className="p-1 text-[11px] text-slate-800">
+                    <span className="font-bold text-rose-600 block">Rastro Forense #{tIdx + 1}</span>
+                    <span>Lat: {coord[0].toFixed(5)}, Lng: {coord[1].toFixed(5)}</span>
+                  </div>
+                </Popup>
+              </Marker>
+            ))}
           </>
         )}
 

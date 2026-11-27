@@ -61,10 +61,48 @@ CREATE TABLE IF NOT EXISTS orders (
     dispute_lat NUMERIC(10, 7),
     dispute_lng NUMERIC(10, 7),
     disputed_at TIMESTAMPTZ,
+    dispute_trail JSONB DEFAULT '[]'::jsonb,
+    driver_return_ack BOOLEAN DEFAULT false,
+    driver_return_ack_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     delivered_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- 4.1 Historial de Telemetría GPS de Choferes
+CREATE TABLE IF NOT EXISTS driver_location_history (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    driver_id UUID NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+    lat NUMERIC(10, 7) NOT NULL,
+    lng NUMERIC(10, 7) NOT NULL,
+    recorded_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_driver_loc_hist_driver_time ON driver_location_history(driver_id, recorded_at DESC);
+
+-- 4.2 Reportes / Tips de Compañeros Conductores en Entregas Disputadas
+CREATE TABLE IF NOT EXISTS dispute_peer_tips (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    driver_id UUID REFERENCES drivers(id) ON DELETE SET NULL,
+    driver_name VARCHAR(150),
+    tip_text TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_dispute_peer_tips_order ON dispute_peer_tips(order_id);
+
+-- 4.3 Centro Unificado de Notificaciones
+CREATE TABLE IF NOT EXISTS system_notifications (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    role_target VARCHAR(50),
+    title VARCHAR(200) NOT NULL,
+    message TEXT NOT NULL,
+    type VARCHAR(50) DEFAULT 'INFO',
+    reference_id VARCHAR(100),
+    is_read BOOLEAN DEFAULT false,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sys_notif_target ON system_notifications(role_target, created_at DESC);
 
 -- 5. Tabla de Rutas Optimizadas
 CREATE TABLE IF NOT EXISTS delivery_routes (

@@ -23,7 +23,14 @@ import {
   Warehouse,
   AlertTriangle,
   ShieldAlert,
-  Power
+  Power,
+  Volume2,
+  VolumeX,
+  MessageSquare,
+  Send,
+  Compass,
+  Wifi,
+  X
 } from 'lucide-react';
 
 // Almacén Central de Despacho — Cabudare Centro, Estado Lara
@@ -94,11 +101,18 @@ export const DriverView = () => {
   const [operationalStatus, setOperationalStatus] = useState(user?.status || 'ON_DELIVERY');
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [disputeWarning, setDisputeWarning] = useState(null);
+  const [peerDisputeAlert, setPeerDisputeAlert] = useState(null);
+  const [currentCoords, setCurrentCoords] = useState({ lat: 10.0305, lng: -69.2635 });
+  const [alarmCount, setAlarmCount] = useState(0);
+  const [ackingReturn, setAckingReturn] = useState(false);
+  const [tipModalOpen, setTipModalOpen] = useState(false);
+  const [tipText, setTipText] = useState('');
+  const [submittingTip, setSubmittingTip] = useState(false);
   const [simRunning, setSimRunning] = useState(false);
   const [simPosition, setSimPosition] = useState(null); // { lat, lng }
   const simTimerRef = useRef(null);
   const simStepRef = useRef(0);
-  const { socket } = useSocket();
+  const { socket, isConnected } = useSocket();
 
   const driverId = user?.driver_id || 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
@@ -110,7 +124,21 @@ export const DriverView = () => {
         api.get('/orders?unassigned=true')
       ]);
 
-      if (assignedRes.success) setAssignedOrders(assignedRes.orders || []);
+      if (assignedRes.success) {
+        setAssignedOrders(assignedRes.orders || []);
+        // Si hay una orden disputada para este conductor, activar alarma urgente
+        const disputed = (assignedRes.orders || []).find(o => o.is_disputed);
+        if (disputed) {
+          setDisputeWarning({
+            order_id: disputed.id,
+            tracking_number: disputed.tracking_number,
+            client_name: disputed.client_name,
+            client_phone: disputed.client_phone,
+            reason: disputed.dispute_reason,
+            driver_return_ack: disputed.driver_return_ack
+          });
+        }
+      }
       if (availableRes.success) setAvailableOrders(availableRes.orders || []);
     } catch (err) {
       console.error('[DriverView Error]', err);
@@ -123,6 +151,37 @@ export const DriverView = () => {
     loadData();
   }, [driverId]);
 
+  // Reproductor nativo de tono de alarma pericial urgente (Web Audio API)
+  const playSiren = () => {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.linearRampToValueAtTime(440, ctx.currentTime + 0.35);
+      gain.gain.setValueAtTime(0.28, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.5);
+    } catch (_) {}
+  };
+
+  // Alarma cada 5 segundos al conductor reportado exigiendo retorno inmediato
+  useEffect(() => {
+    if (!disputeWarning || disputeWarning.driver_return_ack) return;
+
+    playSiren();
+    const interval = setInterval(() => {
+      setAlarmCount(prev => prev + 1);
+      playSiren();
+    }, 5000);
+
+    return () => clearInterval(interval);
+  }, [disputeWarning]);
+
   // Transmisión GPS permanente y automática para el repartidor
   useEffect(() => {
     let watchSubscriptionId = null;
@@ -131,6 +190,7 @@ export const DriverView = () => {
 
     const broadcastGps = async (lat, lng) => {
       lastCoords = { lat, lng };
+      setCurrentCoords({ lat, lng });
       sendDriverGPS({
         driver_id: driverId,
         driver_name: user?.full_name || 'Conductor',
@@ -239,7 +299,7 @@ export const DriverView = () => {
 
       try {
         await api.post(`/drivers/${driverId}/location`, { lat: wp.lat, lng: wp.lng });
-      } catch (_) {}
+      } catch (_) { }
 
       simStepRef.current += 1;
 
@@ -335,8 +395,8 @@ export const DriverView = () => {
           newStatus === 'ON_DELIVERY'
             ? 'Estado: En Servicio / En Ruta. Transmitiendo GPS a clientes y central.'
             : newStatus === 'IDLE'
-            ? 'Estado: Disponible en Almacén. Listo para recibir nuevas órdenes.'
-            : 'Estado: Fuera de Servicio / No Operativo. Turno finalizado.'
+              ? 'Estado: Disponible en Almacén. Listo para recibir nuevas órdenes.'
+              : 'Estado: Fuera de Servicio / No Operativo. Turno finalizado.'
         );
       }
     } catch (err) {
@@ -346,41 +406,199 @@ export const DriverView = () => {
     }
   };
 
-  // Escuchar alertas de auditoría por disputas de entrega
+  const handleAcknowledgeReturn = async () => {
+    if (!disputeWarning?.order_id) return;
+    try {
+      setAckingReturn(true);
+      const res = await api.post(`/orders/${disputeWarning.order_id}/ack-return`);
+      if (res.success) {
+        setDisputeWarning(prev => ({ ...prev, driver_return_ack: true }));
+        alert('Acuse de recibo confirmado. Continúa tu trayecto seguro hacia el Almacén Central.');
+      }
+    } catch (err) {
+      alert('Error al confirmar retorno: ' + err.message);
+    } finally {
+      setAckingReturn(false);
+    }
+  };
+
+  const handleSubmitTip = async (e) => {
+    e.preventDefault();
+    if (!peerDisputeAlert?.order_id || !tipText.trim()) return;
+    try {
+      setSubmittingTip(true);
+      const res = await api.post(`/orders/${peerDisputeAlert.order_id}/dispute-tip`, {
+        tip_text: tipText.trim()
+      });
+      if (res.success) {
+        alert('Aporte de información enviado con éxito a la central de despacho.');
+        setTipModalOpen(false);
+        setTipText('');
+        setPeerDisputeAlert(null);
+      }
+    } catch (err) {
+      alert('Error al enviar aporte: ' + err.message);
+    } finally {
+      setSubmittingTip(false);
+    }
+  };
+
+  // Escuchar alertas de auditoría por disputas de entrega (para chofer implicado y compañeros)
   useEffect(() => {
     if (socket) {
-      socket.on('alert:delivery_dispute', (alertData) => {
+      const handleDispute = (alertData) => {
         if (alertData.driver_id === driverId) {
           setDisputeWarning(alertData);
+        } else {
+          setPeerDisputeAlert(alertData);
         }
-      });
+      };
+      socket.on('alert:delivery_dispute', handleDispute);
+      return () => {
+        socket.off('alert:delivery_dispute', handleDispute);
+      };
     }
-    return () => {
-      if (socket) socket.off('alert:delivery_dispute');
-    };
   }, [socket, driverId]);
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8 space-y-6">
 
-      {/* Alerta de Auditoría Forense por Disputa de Entrega */}
+      {/* Alerta de Retorno Inmediato para Conductor Implicado (Alarma Activa cada 5s) */}
       {disputeWarning && (
-        <div className="bg-rose-50 border-2 border-rose-300 rounded-3xl p-5 shadow-sm text-rose-900 space-y-2 animate-pulse">
+        <div className={`p-6 rounded-3xl border-2 shadow-lg space-y-4 animate-in fade-in duration-200 ${
+          disputeWarning.driver_return_ack
+            ? 'bg-amber-50 border-amber-300 text-amber-950'
+            : 'bg-rose-50 border-rose-400 text-rose-950 ring-4 ring-rose-200/60 animate-pulse'
+        }`}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className={`p-3 rounded-2xl text-white shrink-0 ${
+                disputeWarning.driver_return_ack ? 'bg-amber-600' : 'bg-rose-600'
+              }`}>
+                <ShieldAlert className="w-7 h-7" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-base font-bold tracking-tight">
+                    {disputeWarning.driver_return_ack
+                      ? 'INSTRUCCIÓN: RETORNO EN PROCESO A BASE'
+                      : '¡URGENTE: ORDEN DE RETORNO AL ALMACÉN CENTRAL!'}
+                  </h3>
+                  {!disputeWarning.driver_return_ack && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-600 text-white flex items-center gap-1 animate-ping">
+                      <Volume2 className="w-3 h-3" />
+                      <span>Alarma 5s activa</span>
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-rose-800 font-semibold font-mono mt-0.5">
+                  Guía: {disputeWarning.tracking_number}
+                </p>
+              </div>
+            </div>
+
+            {disputeWarning.driver_return_ack ? (
+              <span className="text-xs font-bold px-3 py-1 bg-amber-100 text-amber-800 border border-amber-300 rounded-full shrink-0">
+                Retorno Confirmado
+              </span>
+            ) : (
+              <button
+                onClick={handleAcknowledgeReturn}
+                disabled={ackingReturn}
+                className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold rounded-xl transition shadow-sm shrink-0 flex items-center gap-1.5"
+              >
+                <span>{ackingReturn ? 'Confirmando...' : 'Confirmar Retorno a Base'}</span>
+              </button>
+            )}
+          </div>
+
+          <p className="text-xs leading-relaxed text-slate-800 font-medium">
+            El cliente <strong className="font-bold">{disputeWarning.client_name || 'del pedido'}</strong> reportó formalmente <strong>NO HABER RECIBIDO</strong> el paquete y desconoce la firma. Debes suspender la ruta de despacho y presentarte en el Almacén Central (Cabudare Centro) para auditar la entrega.
+          </p>
+
+          {/* Widget de Telemetría Satelital y Conexión de Red */}
+          <div className="p-3.5 bg-white/90 border border-rose-200/90 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs shadow-2xs">
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200">
+                <Wifi className="w-4 h-4 animate-pulse" />
+              </div>
+              <div>
+                <span className="text-slate-400 text-[10px] block font-semibold">Estado de Red Satelital:</span>
+                <span className="font-bold text-slate-800">
+                  {navigator.onLine ? 'Conectado a Internet' : 'Sin Señal Móvil'} · {isConnected ? 'Central en Vivo' : 'Reconectando'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600 border border-blue-200">
+                <Compass className="w-4 h-4" />
+              </div>
+              <div>
+                <span className="text-slate-400 text-[10px] block font-semibold">Telemetría Transmitida:</span>
+                <span className="font-bold font-mono text-slate-800">
+                  {currentCoords.lat.toFixed(4)}, {currentCoords.lng.toFixed(4)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <a
+              href={`https://www.google.com/maps/dir/?api=1&destination=${WAREHOUSE.lat},${WAREHOUSE.lng}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs"
+            >
+              <Compass className="w-4 h-4" />
+              <span>Abrir Navegación GPS hacia Almacén Central</span>
+            </a>
+
+            {!disputeWarning.driver_return_ack && (
+              <span className="text-[11px] text-rose-700 italic font-medium">
+                Al confirmar retorno se desactiva la alarma sonora en tu terminal.
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Alerta de Colaboración de Flota (Compañeros Choferes) */}
+      {peerDisputeAlert && !disputeWarning && (
+        <div className="bg-amber-50 border-2 border-amber-300 p-5 rounded-3xl shadow-sm text-amber-950 space-y-3 animate-in fade-in">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 font-bold text-sm text-rose-700">
-              <ShieldAlert className="w-5 h-5 text-rose-600" />
-              <span>NOTIFICACIÓN URGENTE DE AUDITORÍA FORENSE</span>
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 bg-amber-600 text-white rounded-xl">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="font-bold text-xs uppercase tracking-wider text-amber-800">
+                  Alerta de Flota: Entrega en Investigación
+                </span>
+                <p className="text-xs font-bold text-slate-900 mt-0.5">
+                  Guía: {peerDisputeAlert.tracking_number}
+                </p>
+              </div>
             </div>
             <button
-              onClick={() => setDisputeWarning(null)}
-              className="text-xs font-semibold text-rose-600 hover:text-rose-900 underline"
+              onClick={() => setPeerDisputeAlert(null)}
+              className="text-xs font-semibold text-amber-600 hover:text-amber-800"
             >
-              Cerrar aviso
+              Ignorar
             </button>
           </div>
-          <p className="text-xs leading-relaxed">
-            El cliente de la guía <strong className="font-mono">{disputeWarning.tracking_number}</strong> ({disputeWarning.client_name}) ha reportado formalmente <strong>NO haber recibido su paquete</strong> y desconoce la firma. La central de despacho ha congelado las coordenadas GPS para auditoría inmediata.
+
+          <p className="text-xs text-amber-900 leading-relaxed font-medium">
+            Se ha reportado una presunta entrega no reconocida en la ruta. Si circulaste cerca de la zona o tienes información relevante sobre la unidad o la entrega, colabora con el despacho central.
           </p>
+
+          <button
+            onClick={() => setTipModalOpen(true)}
+            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition shadow-xs flex items-center gap-1.5"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>Aportar Información sobre este Pedido</span>
+          </button>
         </div>
       )}
 
@@ -414,18 +632,17 @@ export const DriverView = () => {
             <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
               Mi Estado de Turno
             </span>
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-              operationalStatus === 'ON_DELIVERY'
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${operationalStatus === 'ON_DELIVERY'
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                 : operationalStatus === 'IDLE'
-                ? 'bg-blue-50 text-blue-700 border-blue-200'
-                : 'bg-slate-100 text-slate-600 border-slate-200'
-            }`}>
+                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}>
               {operationalStatus === 'ON_DELIVERY'
                 ? 'En Ruta / En Servicio'
                 : operationalStatus === 'IDLE'
-                ? 'Disponible en Base'
-                : 'No Operativo (Fuera de Turno)'}
+                  ? 'Disponible en Base'
+                  : 'No Operativo (Fuera de Turno)'}
             </span>
           </div>
 
@@ -433,11 +650,10 @@ export const DriverView = () => {
             <button
               onClick={() => handleStatusChange('ON_DELIVERY')}
               disabled={updatingStatus}
-              className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 border ${
-                operationalStatus === 'ON_DELIVERY'
+              className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 border ${operationalStatus === 'ON_DELIVERY'
                   ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
+                }`}
             >
               <span className={`w-2 h-2 rounded-full ${operationalStatus === 'ON_DELIVERY' ? 'bg-white' : 'bg-emerald-500'}`} />
               <span className="truncate">En Servicio</span>
@@ -446,11 +662,10 @@ export const DriverView = () => {
             <button
               onClick={() => handleStatusChange('IDLE')}
               disabled={updatingStatus}
-              className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 border ${
-                operationalStatus === 'IDLE'
+              className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 border ${operationalStatus === 'IDLE'
                   ? 'bg-blue-600 text-white border-blue-700 shadow-xs'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
+                }`}
             >
               <span className={`w-2 h-2 rounded-full ${operationalStatus === 'IDLE' ? 'bg-white' : 'bg-blue-500'}`} />
               <span className="truncate">Disponible</span>
@@ -459,11 +674,10 @@ export const DriverView = () => {
             <button
               onClick={() => handleStatusChange('OFFLINE')}
               disabled={updatingStatus}
-              className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 border ${
-                operationalStatus === 'OFFLINE'
+              className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 border ${operationalStatus === 'OFFLINE'
                   ? 'bg-slate-800 text-white border-slate-900 shadow-xs'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
+                }`}
             >
               <Power className="w-3.5 h-3.5" />
               <span className="truncate">No Operativo</span>
@@ -615,8 +829,8 @@ export const DriverView = () => {
         <button
           onClick={() => setActiveTab('ASSIGNED')}
           className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition ${activeTab === 'ASSIGNED'
-              ? 'bg-white text-slate-900 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
+            ? 'bg-white text-slate-900 shadow-xs'
+            : 'text-slate-600 hover:text-slate-900'
             }`}
         >
           <Inbox className="w-4 h-4" />
@@ -626,8 +840,8 @@ export const DriverView = () => {
         <button
           onClick={() => setActiveTab('POOL')}
           className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition ${activeTab === 'POOL'
-              ? 'bg-white text-blue-700 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
+            ? 'bg-white text-blue-700 shadow-xs'
+            : 'text-slate-600 hover:text-slate-900'
             }`}
         >
           <Layers className="w-4 h-4" />
@@ -669,10 +883,10 @@ export const DriverView = () => {
                   </span>
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${order.status === 'DELIVERED'
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : order.status === 'IN_TRANSIT'
-                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : order.status === 'IN_TRANSIT'
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200'
                       }`}
                   >
                     {order.status === 'DELIVERED' ? 'Entregado' : order.status === 'IN_TRANSIT' ? 'En Ruta' : 'Asignado'}
@@ -806,6 +1020,65 @@ export const DriverView = () => {
         onClose={() => setSelectedOrderForSignature(null)}
         onSave={handleSaveSignature}
       />
+
+      {/* Modal para que compañeros choferes aporten información sobre orden en disputa */}
+      {tipModalOpen && peerDisputeAlert && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-md w-full p-6 shadow-2xl relative animate-in zoom-in-95 duration-150">
+            <button
+              onClick={() => setTipModalOpen(false)}
+              className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 p-1.5 rounded-full hover:bg-slate-100 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-2.5 bg-amber-50 text-amber-600 rounded-2xl">
+                <MessageSquare className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Aportar Información de Flota</h3>
+                <p className="text-xs text-slate-500 font-mono">Guía: {peerDisputeAlert.tracking_number}</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSubmitTip} className="space-y-4">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Describe cualquier dato que ayude a la central a esclarecer la entrega (ej: si viste al chofer en la zona, si conoces al cliente o si viste la unidad aparcada).
+              </p>
+
+              <div>
+                <textarea
+                  required
+                  rows={3}
+                  value={tipText}
+                  onChange={(e) => setTipText(e.target.value)}
+                  placeholder="Escribe tu observación detallada aquí..."
+                  className="w-full text-xs p-3 rounded-2xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setTipModalOpen(false)}
+                  className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50 transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingTip}
+                  className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{submittingTip ? 'Enviando...' : 'Enviar Aporte'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
     </div>
   );

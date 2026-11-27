@@ -5,12 +5,14 @@ const {
   updateDriverLocation,
   updateDriverStatus,
   getDriversAdminOverview,
-  updateDriverAdminProfile
+  updateDriverAdminProfile,
+  getDriverLocationHistory
 } = require('../controllers/driverController');
 const { verifyToken, requireRole } = require('../middleware/auth');
 
 router.get('/', verifyToken, getAllDrivers);
 router.get('/admin/overview', verifyToken, requireRole(['ADMIN']), getDriversAdminOverview);
+router.get('/:driverId/history', verifyToken, getDriverLocationHistory);
 router.put('/:driverId/profile', verifyToken, requireRole(['ADMIN']), updateDriverAdminProfile);
 router.post('/:driverId/location', verifyToken, requireRole(['ADMIN', 'DRIVER']), updateDriverLocation);
 router.patch('/:driverId/status', verifyToken, requireRole(['ADMIN', 'DRIVER']), updateDriverStatus);
