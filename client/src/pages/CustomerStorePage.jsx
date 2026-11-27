@@ -160,6 +160,46 @@ export const CustomerStorePage = () => {
     );
   };
 
+  const [gmapStatus, setGmapStatus] = useState(false);
+
+  const handleGoogleMapsInputChange = (e) => {
+    const val = e.target.value.trim();
+    if (!val) {
+      setGmapStatus(false);
+      return;
+    }
+
+    // Patrón 1: Coordenadas directas "10.0350, -69.2680" o "@10.0350,-69.2680"
+    const coordRegex = /@?(-?\d+\.\d{3,})\s*,\s*(-?\d+\.\d{3,})/;
+    let match = val.match(coordRegex);
+
+    // Patrón 2: Parámetro query "?q=10.0350,-69.2680"
+    if (!match) {
+      const qRegex = /[?&]q=(-?\d+\.\d{3,}),(-?\d+\.\d{3,})/;
+      match = val.match(qRegex);
+    }
+
+    // Patrón 3: URL estándar con data "!3d10.0350!4d-69.2680"
+    if (!match) {
+      const dRegex = /!3d(-?\d+\.\d{3,})!4d(-?\d+\.\d{3,})/;
+      match = val.match(dRegex);
+    }
+
+    if (match) {
+      const lat = parseFloat(match[1]);
+      const lng = parseFloat(match[2]);
+      setCustomerData((prev) => ({
+        ...prev,
+        dest_lat: lat.toFixed(6),
+        dest_lng: lng.toFixed(6),
+        delivery_address: prev.delivery_address || `Ubicación Google Maps (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+      }));
+      setGmapStatus(true);
+    } else {
+      setGmapStatus(false);
+    }
+  };
+
   const setPresetAddress = (address, lat, lng) => {
     setCustomerData((prev) => ({
       ...prev,
@@ -442,6 +482,31 @@ export const CustomerStorePage = () => {
                   value={customerData.delivery_address}
                   onChange={(e) => setCustomerData({ ...customerData, delivery_address: e.target.value })}
                 />
+              </div>
+
+              {/* Traductor de Enlace o Pin de Google Maps */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-rose-500" />
+                    <span>Pegar Enlace o Pin de Google Maps</span>
+                  </label>
+                  {gmapStatus && (
+                    <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                      Coordenadas detectadas
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  placeholder="https://maps.google.com/... o 10.0512, -69.3241"
+                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-900 text-xs focus:ring-1 focus:ring-blue-500 focus:outline-none placeholder:text-slate-400 font-mono"
+                  onChange={handleGoogleMapsInputChange}
+                />
+                <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
+                  <span>Lat Destino: {customerData.dest_lat || '---'}</span>
+                  <span>Lng Destino: {customerData.dest_lng || '---'}</span>
+                </div>
               </div>
 
               {/* Presets */}

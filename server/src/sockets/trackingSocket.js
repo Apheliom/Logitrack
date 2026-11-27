@@ -28,7 +28,22 @@ module.exports = (io) => {
       if (data && data.driver_id && data.lat && data.lng) {
         try {
           await db.query(
-            `UPDATE drivers SET current_lat = $1, current_lng = $2, last_ping = NOW() WHERE id = $3`,
+            `UPDATE drivers 
+             SET current_lat = $1, 
+                 current_lng = $2, 
+                 last_ping = NOW(),
+                 recent_breadcrumbs = (
+                   SELECT COALESCE(jsonb_agg(elem), '[]'::jsonb)
+                   FROM (
+                     SELECT elem FROM (
+                       SELECT jsonb_build_object('lat', $1::numeric, 'lng', $2::numeric, 'recorded_at', NOW()::text) AS elem
+                       UNION ALL
+                       SELECT jsonb_array_elements(COALESCE(recent_breadcrumbs, '[]'::jsonb)) AS elem
+                     ) s
+                     LIMIT 10
+                   ) sub
+                 )
+             WHERE id = $3`,
             [data.lat, data.lng, data.driver_id]
           );
           await db.query(

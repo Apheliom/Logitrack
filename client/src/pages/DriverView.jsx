@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -76,15 +77,28 @@ const stopIcon = L.divIcon({
   popupAnchor: [0, -36]
 });
 
-// Ajusta el mapa para mostrar todos los puntos de la ruta
-const DriverMapBounds = ({ waypoints }) => {
+// Ajusta el mapa para mostrar la posición actual del conductor y sus destinos
+const DriverMapBounds = ({ waypoints, currentCoords }) => {
   const map = useMap();
   useEffect(() => {
-    if (!map || !waypoints || waypoints.length === 0) return;
-    const bounds = L.latLngBounds(waypoints.map(wp => [wp.lat, wp.lng]));
-    bounds.extend([WAREHOUSE.lat, WAREHOUSE.lng]);
-    map.fitBounds(bounds, { padding: [32, 32], maxZoom: 15 });
-  }, [map, waypoints.length]);
+    if (!map) return;
+    const points = [];
+    if (currentCoords && currentCoords.lat && currentCoords.lng) {
+      points.push([currentCoords.lat, currentCoords.lng]);
+    }
+    if (waypoints && waypoints.length > 0) {
+      waypoints.forEach(wp => {
+        if (wp.lat && wp.lng) points.push([wp.lat, wp.lng]);
+      });
+    }
+
+    if (points.length === 1) {
+      map.setView(points[0], 16, { animate: true });
+    } else if (points.length > 1) {
+      const bounds = L.latLngBounds(points);
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16, animate: true });
+    }
+  }, [map, currentCoords?.lat, currentCoords?.lng, waypoints?.length]);
   return null;
 };
 
@@ -102,7 +116,11 @@ export const DriverView = () => {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [disputeWarning, setDisputeWarning] = useState(null);
   const [peerDisputeAlert, setPeerDisputeAlert] = useState(null);
-  const [currentCoords, setCurrentCoords] = useState({ lat: 10.0305, lng: -69.2635 });
+  const [currentCoords, setCurrentCoords] = useState(null);
+  const [gpsGranted, setGpsGranted] = useState(false);
+  const [gpsPromptBlocked, setGpsPromptBlocked] = useState(false);
+  const [gpsErrorText, setGpsErrorText] = useState('');
+  const lastCoordsRef = useRef(null);
   const [alarmCount, setAlarmCount] = useState(0);
   const [ackingReturn, setAckingReturn] = useState(false);
   const [tipModalOpen, setTipModalOpen] = useState(false);
@@ -182,51 +200,83 @@ export const DriverView = () => {
     return () => clearInterval(interval);
   }, [disputeWarning]);
 
+  const broadcastGps = async (lat, lng) => {
+    const coords = { lat: Number(lat), lng: Number(lng) };
+    lastCoordsRef.current = coords;
+    setCurrentCoords(coords);
+    sendDriverGPS({
+      driver_id: driverId,
+      driver_name: user?.full_name || 'Conductor',
+      lat: coords.lat,
+      lng: coords.lng
+    });
+
+    try {
+      await api.post(`/drivers/${driverId}/location`, { lat: coords.lat, lng: coords.lng });
+    } catch (_) {}
+  };
+
+  const requestGpsLocation = () => {
+    setGpsErrorText('');
+    if (!navigator.geolocation) {
+      setGpsErrorText('Tu dispositivo no dispone de sensor GPS en el navegador.');
+      setGpsPromptBlocked(true);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setGpsGranted(true);
+        setGpsPromptBlocked(false);
+        setGpsActive(true);
+        setStatusMessage(`GPS activo — Transmitiendo coordenadas reales (${latitude.toFixed(5)}, ${longitude.toFixed(5)}).`);
+        broadcastGps(latitude, longitude);
+      },
+      (err) => {
+        console.warn('[Driver GPS Permiso]', err.message);
+        setGpsPromptBlocked(true);
+        setGpsErrorText('Permiso de GPS pendiente o denegado. Debes autorizar el acceso para emitir tu ubicación real.');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
+
   // Transmisión GPS permanente y automática para el repartidor
   useEffect(() => {
     let watchSubscriptionId = null;
     let keepAliveTimer = null;
-    let lastCoords = { lat: 10.0305, lng: -69.2635 };
 
-    const broadcastGps = async (lat, lng) => {
-      lastCoords = { lat, lng };
-      setCurrentCoords({ lat, lng });
-      sendDriverGPS({
-        driver_id: driverId,
-        driver_name: user?.full_name || 'Conductor',
-        lat,
-        lng
-      });
-
-      try {
-        await api.post(`/drivers/${driverId}/location`, { lat, lng });
-      } catch (e) {
-        // Evitar saturar logs por fallos temporales de red HTTP
-      }
-    };
+    requestGpsLocation();
 
     if (navigator.geolocation) {
       watchSubscriptionId = navigator.geolocation.watchPosition(
         (position) => {
           const { latitude, longitude } = position.coords;
-          broadcastGps(latitude, longitude);
+          setGpsGranted(true);
+          setGpsPromptBlocked(false);
           setGpsActive(true);
-          setStatusMessage('GPS en tiempo real transmitiendo telemetría.');
+          setStatusMessage(`GPS en vivo transmitiendo telemetría (${latitude.toFixed(5)}, ${longitude.toFixed(5)}).`);
+          broadcastGps(latitude, longitude);
         },
         (error) => {
-          console.warn('[Driver GPS Warning]', error.message);
-          setStatusMessage('GPS permanente activo (telemetría continua sincronizada).');
-          broadcastGps(lastCoords.lat, lastCoords.lng);
+          console.warn('[Driver GPS Watch Warning]', error.message);
+          if (!lastCoordsRef.current) {
+            setGpsPromptBlocked(true);
+          }
         },
-        { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
     } else {
-      setStatusMessage('Geolocalización por hardware no disponible, emitiendo posición predeterminada.');
+      setGpsPromptBlocked(true);
+      setStatusMessage('Geolocalización por hardware no disponible.');
     }
 
-    // Pulso constante cada 4 segundos para asegurar que el cliente siempre tenga ubicación viva
+    // Pulso constante cada 4 segundos con las últimas coordenadas REALES adquiridas
     keepAliveTimer = setInterval(() => {
-      broadcastGps(lastCoords.lat, lastCoords.lng);
+      if (lastCoordsRef.current) {
+        broadcastGps(lastCoordsRef.current.lat, lastCoordsRef.current.lng);
+      }
     }, 4000);
 
     return () => {
@@ -239,35 +289,54 @@ export const DriverView = () => {
     };
   }, [driverId, user]);
 
-  // ─── Simulador de Recorrido para Defensa ───────────────────────────────────
-  // Genera waypoints interpolados desde el Almacén Central hacia los destinos
+  // ─── Simulador de Recorrido para Defensa (Origen: Ubicación Real del Alumno en el Campus) ───
   const buildSimWaypoints = () => {
-    const steps = [{ lat: WAREHOUSE.lat, lng: WAREHOUSE.lng }];
-    for (const order of assignedOrders) {
-      if (!order.dest_lat || !order.dest_lng) continue;
-      const dLat = Number(order.dest_lat);
-      const dLng = Number(order.dest_lng);
-      const prev = steps[steps.length - 1];
-      // Interpolar 6 puntos entre el punto anterior y el destino
-      for (let i = 1; i <= 6; i++) {
-        const t = i / 6;
-        const jLat = (Math.random() - 0.5) * 0.0003;
-        const jLng = (Math.random() - 0.5) * 0.0003;
-        steps.push({
-          lat: Number((prev.lat + (dLat - prev.lat) * t + jLat).toFixed(6)),
-          lng: Number((prev.lng + (dLng - prev.lng) * t + jLng).toFixed(6))
-        });
+    const base = lastCoordsRef.current || currentCoords || { lat: 10.0305, lng: -69.2635 };
+    const baseLat = Number(base.lat);
+    const baseLng = Number(base.lng);
+    const steps = [{ lat: baseLat, lng: baseLng }];
+
+    const activeOrdersWithCoords = assignedOrders.filter(o => o.dest_lat && o.dest_lng);
+    if (activeOrdersWithCoords.length > 0) {
+      for (const order of activeOrdersWithCoords) {
+        const dLat = Number(order.dest_lat);
+        const dLng = Number(order.dest_lng);
+        const prev = steps[steps.length - 1];
+        for (let i = 1; i <= 6; i++) {
+          const t = i / 6;
+          const jLat = (Math.random() - 0.5) * 0.0001;
+          const jLng = (Math.random() - 0.5) * 0.0001;
+          steps.push({
+            lat: Number((prev.lat + (dLat - prev.lat) * t + jLat).toFixed(6)),
+            lng: Number((prev.lng + (dLng - prev.lng) * t + jLng).toFixed(6))
+          });
+        }
+        steps.push({ lat: dLat, lng: dLng });
       }
-      steps.push({ lat: dLat, lng: dLng });
-    }
-    // Regresar al almacén
-    if (steps.length > 1) {
       const last = steps[steps.length - 1];
       for (let i = 1; i <= 4; i++) {
         const t = i / 4;
         steps.push({
-          lat: Number((last.lat + (WAREHOUSE.lat - last.lat) * t).toFixed(6)),
-          lng: Number((last.lng + (WAREHOUSE.lng - last.lng) * t).toFixed(6))
+          lat: Number((last.lat + (baseLat - last.lat) * t).toFixed(6)),
+          lng: Number((last.lng + (baseLng - last.lng) * t).toFixed(6))
+        });
+      }
+    } else {
+      // Circuito dinámico en el campus universitario (~30 a 50 metros del aula)
+      const offsets = [
+        [0.00030, 0.00018],
+        [0.00042, -0.00012],
+        [0.00022, -0.00030],
+        [-0.00012, -0.00028],
+        [-0.00030, -0.00008],
+        [-0.00022, 0.00020],
+        [0.00008, 0.00018],
+        [0, 0]
+      ];
+      for (const [dLat, dLng] of offsets) {
+        steps.push({
+          lat: Number((baseLat + dLat).toFixed(6)),
+          lng: Number((baseLng + dLng).toFixed(6))
         });
       }
     }
@@ -277,18 +346,16 @@ export const DriverView = () => {
   const startSimulation = () => {
     if (simRunning) return;
     const waypoints = buildSimWaypoints();
-    if (waypoints.length < 2) {
-      setStatusMessage('Asigna entregas primero para simular la ruta.');
-      return;
-    }
     simStepRef.current = 0;
     setSimRunning(true);
-    setStatusMessage('Simulacion de recorrido activa — Los mapas se mueven en tiempo real.');
+    setStatusMessage('Simulación en campus activa — Transmitiendo coordenadas en vivo a todos los mapas.');
 
     simTimerRef.current = setInterval(async () => {
       const idx = simStepRef.current % waypoints.length;
       const wp = waypoints[idx];
       setSimPosition({ lat: wp.lat, lng: wp.lng });
+      setCurrentCoords({ lat: wp.lat, lng: wp.lng });
+      lastCoordsRef.current = { lat: wp.lat, lng: wp.lng };
 
       sendDriverGPS({
         driver_id: driverId,
@@ -460,8 +527,60 @@ export const DriverView = () => {
     }
   }, [socket, driverId]);
 
+  const activeCoords = simPosition || currentCoords || { lat: 10.0305, lng: -69.2635 };
+
   return (
     <div className="max-w-2xl mx-auto px-4 py-8 space-y-6">
+
+      {/* Bloqueo Modal Obligatorio: Requiere GPS Activo en el Móvil */}
+      {(!gpsGranted || gpsPromptBlocked) && !simRunning && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-md w-full p-6 sm:p-8 text-center space-y-5 shadow-2xl animate-in zoom-in-95">
+            <div className="w-16 h-16 rounded-3xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center mx-auto shadow-xs">
+              <Radio className="w-8 h-8 animate-pulse text-blue-600" />
+            </div>
+
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+                Geolocalización GPS Obligatoria
+              </h2>
+              <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+                Para operar como repartidor en la plataforma y despachar pedidos, el sistema requiere acceso a la ubicación en tiempo real de tu celular.
+              </p>
+            </div>
+
+            {gpsErrorText && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs font-medium">
+                {gpsErrorText}
+              </div>
+            )}
+
+            <div className="space-y-2 pt-2">
+              <button
+                type="button"
+                onClick={requestGpsLocation}
+                className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition flex items-center justify-center gap-2"
+              >
+                <Radio className="w-4 h-4" />
+                <span>Activar GPS de mi Dispositivo</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setGpsGranted(true);
+                  setGpsPromptBlocked(false);
+                  startSimulation();
+                }}
+                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition"
+              >
+                Activar Modo Simulación en Campus
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Alerta de Retorno Inmediato para Conductor Implicado (Alarma Activa cada 5s) */}
       {disputeWarning && (
@@ -537,22 +656,24 @@ export const DriverView = () => {
               <div>
                 <span className="text-slate-400 text-[10px] block font-semibold">Telemetría Transmitida:</span>
                 <span className="font-bold font-mono text-slate-800">
-                  {currentCoords.lat.toFixed(4)}, {currentCoords.lng.toFixed(4)}
+                  {currentCoords?.lat ? `${currentCoords.lat.toFixed(4)}, ${currentCoords.lng.toFixed(4)}` : 'Obteniendo GPS real...'}
                 </span>
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <a
-              href={`https://www.google.com/maps/dir/?api=1&destination=${WAREHOUSE.lat},${WAREHOUSE.lng}`}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={() => {
+                const el = document.getElementById('driver-map-section');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }}
               className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs"
             >
-              <Compass className="w-4 h-4" />
-              <span>Abrir Navegación GPS hacia Almacén Central</span>
-            </a>
+              <Navigation className="w-4 h-4 text-emerald-400" />
+              <span>Ver Ruta Interna de Retorno al Almacén</span>
+            </button>
 
             {!disputeWarning.driver_return_ack && (
               <span className="text-[11px] text-rose-700 italic font-medium">
@@ -709,11 +830,11 @@ export const DriverView = () => {
           <div>
             <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
               <Layers className="w-4 h-4 text-blue-600" />
-              <span>Ruta en Vivo desde Almacén</span>
+              <span>Telemetría GPS en Vivo (Ubicación de tu Celular)</span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
-              <Warehouse className="w-3.5 h-3.5 text-slate-400" />
-              Almacén Central — Cabudare Centro, Lara
+              <Radio className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
+              <span>Lat: {activeCoords.lat.toFixed(5)}, Lng: {activeCoords.lng.toFixed(5)}</span>
             </p>
           </div>
 
@@ -721,11 +842,10 @@ export const DriverView = () => {
             {!simRunning ? (
               <button
                 onClick={startSimulation}
-                disabled={assignedOrders.length === 0}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition"
               >
                 <Play className="w-3.5 h-3.5" />
-                Simular Recorrido
+                <span>Simular Recorrido en Campus</span>
               </button>
             ) : (
               <button
@@ -733,7 +853,7 @@ export const DriverView = () => {
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold shadow-xs transition"
               >
                 <Square className="w-3.5 h-3.5" />
-                Detener Simulación
+                <span>Detener Simulación</span>
               </button>
             )}
           </div>
@@ -742,14 +862,14 @@ export const DriverView = () => {
         {simRunning && (
           <div className="flex items-center gap-2 text-xs text-blue-800 bg-blue-50 border border-blue-200 p-2.5 rounded-xl">
             <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse shrink-0" />
-            <span>Simulación activa — El marcador se mueve en tiempo real en todos los mapas del sistema.</span>
+            <span>Simulación activa en campus — El marcador se mueve en tiempo real en todos los mapas del sistema.</span>
           </div>
         )}
 
-        <div className="w-full h-[300px] rounded-2xl overflow-hidden border border-slate-200">
+        <div id="driver-map-section" className="w-full h-[320px] rounded-2xl overflow-hidden border border-slate-200 relative">
           <MapContainer
-            center={[WAREHOUSE.lat, WAREHOUSE.lng]}
-            zoom={13}
+            center={[activeCoords.lat, activeCoords.lng]}
+            zoom={16}
             className="w-full h-full"
           >
             <TileLayer
@@ -758,29 +878,55 @@ export const DriverView = () => {
               maxZoom={19}
             />
 
-            <DriverMapBounds waypoints={[
-              ...assignedOrders.filter(o => o.dest_lat && o.dest_lng).map(o => ({
+            <DriverMapBounds
+              waypoints={assignedOrders.filter(o => o.dest_lat && o.dest_lng).map(o => ({
                 lat: Number(o.dest_lat), lng: Number(o.dest_lng)
-              })),
-              WAREHOUSE
-            ]} />
+              }))}
+              currentCoords={activeCoords}
+            />
 
-            {/* Almacén Central */}
-            <Marker position={[WAREHOUSE.lat, WAREHOUSE.lng]} icon={warehouseIcon}>
+            {/* Marcador Permanente del Conductor (GPS Real del Teléfono o Simulación) */}
+            <Marker position={[activeCoords.lat, activeCoords.lng]} icon={driverIcon}>
               <Popup>
                 <div className="text-xs p-1">
-                  <strong className="text-slate-900 block">Almacén Central</strong>
-                  <span className="text-slate-500">Punto de despacho — Cabudare Centro</span>
+                  <strong className="text-emerald-700 block">{user?.full_name || 'Conductor'}</strong>
+                  <span className="text-slate-700 font-medium block">
+                    {simRunning ? 'Simulación en Campus' : 'GPS Real desde Celular'}
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {activeCoords.lat.toFixed(5)}, {activeCoords.lng.toFixed(5)}
+                  </span>
                 </div>
               </Popup>
             </Marker>
 
-            {/* Polilínea: Almacén → Paradas de Entrega */}
+            {/* Almacén Central de Referencia */}
+            <Marker position={[WAREHOUSE.lat, WAREHOUSE.lng]} icon={warehouseIcon}>
+              <Popup>
+                <div className="text-xs p-1">
+                  <strong className="text-slate-900 block">Almacén Central LogiTrack</strong>
+                  <span className="text-slate-500">Cabudare Centro</span>
+                </div>
+              </Popup>
+            </Marker>
+
+            {/* Si hay disputa activa, polilínea de retorno pericial */}
+            {disputeWarning && (
+              <Polyline
+                positions={[
+                  [activeCoords.lat, activeCoords.lng],
+                  [WAREHOUSE.lat, WAREHOUSE.lng]
+                ]}
+                pathOptions={{ color: '#ef4444', weight: 4, dashArray: '6, 6' }}
+              />
+            )}
+
+            {/* Polilínea hacia Paradas de Entrega */}
             {assignedOrders.filter(o => o.dest_lat && o.dest_lng).length > 0 && (
               <>
                 <Polyline
                   positions={[
-                    [WAREHOUSE.lat, WAREHOUSE.lng],
+                    [activeCoords.lat, activeCoords.lng],
                     ...assignedOrders
                       .filter(o => o.dest_lat && o.dest_lng)
                       .map(o => [Number(o.dest_lat), Number(o.dest_lng)])
@@ -789,7 +935,7 @@ export const DriverView = () => {
                 />
                 <Polyline
                   positions={[
-                    [WAREHOUSE.lat, WAREHOUSE.lng],
+                    [activeCoords.lat, activeCoords.lng],
                     ...assignedOrders
                       .filter(o => o.dest_lat && o.dest_lng)
                       .map(o => [Number(o.dest_lat), Number(o.dest_lng)])
@@ -818,18 +964,6 @@ export const DriverView = () => {
                 </Popup>
               </Marker>
             ))}
-
-            {/* Marcador del conductor en simulación */}
-            {simPosition && (
-              <Marker position={[simPosition.lat, simPosition.lng]} icon={driverIcon}>
-                <Popup>
-                  <div className="text-xs p-1">
-                    <strong className="text-emerald-700 block">{user?.full_name || 'Conductor'}</strong>
-                    <span className="text-slate-500">Simulación en curso</span>
-                  </div>
-                </Popup>
-              </Marker>
-            )}
           </MapContainer>
         </div>
       </div>

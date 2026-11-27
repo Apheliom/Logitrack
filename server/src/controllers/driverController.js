@@ -5,7 +5,7 @@ const getAllDrivers = async (req, res) => {
   try {
     const result = await db.query(
       `SELECT d.id, d.user_id, d.vehicle_type, d.license_plate, d.current_lat, d.current_lng,
-              d.is_available, d.status, d.last_ping,
+              d.is_available, d.status, d.last_ping, d.recent_breadcrumbs,
               u.full_name, u.email, u.phone
        FROM drivers d
        INNER JOIN users u ON d.user_id = u.id
@@ -43,9 +43,20 @@ const updateDriverLocation = async (req, res) => {
        SET current_lat = $1,
            current_lng = $2,
            last_ping = NOW(),
-           updated_at = NOW()
+           updated_at = NOW(),
+           recent_breadcrumbs = (
+             SELECT COALESCE(jsonb_agg(elem), '[]'::jsonb)
+             FROM (
+               SELECT elem FROM (
+                 SELECT jsonb_build_object('lat', $1::numeric, 'lng', $2::numeric, 'recorded_at', NOW()::text) AS elem
+                 UNION ALL
+                 SELECT jsonb_array_elements(COALESCE(recent_breadcrumbs, '[]'::jsonb)) AS elem
+               ) s
+               LIMIT 10
+             ) sub
+           )
        WHERE id = $3
-       RETURNING id, current_lat, current_lng, last_ping, status, vehicle_type`,
+       RETURNING id, current_lat, current_lng, last_ping, status, vehicle_type, recent_breadcrumbs`,
       [lat, lng, driverId]
     );
 
@@ -131,7 +142,7 @@ const getDriversAdminOverview = async (req, res) => {
   try {
     const driversResult = await db.query(
       `SELECT d.id, d.user_id, d.vehicle_type, d.license_plate, d.current_lat, d.current_lng,
-              d.is_available, d.status, d.last_ping,
+              d.is_available, d.status, d.last_ping, d.recent_breadcrumbs,
               d.kyc_status, d.kyc_document_front, d.kyc_document_back, d.kyc_selfie,
               d.kyc_submitted_at, d.kyc_verified_at, d.kyc_notes,
               u.full_name, u.email, u.phone,

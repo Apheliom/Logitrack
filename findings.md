@@ -196,3 +196,20 @@ logitrack/
   * Badges visuales de estado KYC en cada fila de conductor (`KYC Verificado`, `KYC Pendiente`, `KYC Rechazado`, `Sin KYC`).
   * Modal pericial con cotejo visual lado a lado (Selfie WebRTC vs Cédula de Identidad Frontal).
   * Panel de dictamen pericial con botones para certificar y habilitar inmediatamente al conductor o rechazar con observaciones archivadas.
+
+---
+
+## 14. Geolocalización Móvil Obligatoria, Telemetría Satelital Real y Traductor de Google Maps
+* **Eliminación de Coordenadas Fijas de Cabudare:**
+  * En `DriverView.jsx`, se eliminó la inicialización y emisión de coordenadas predeterminadas de Cabudare (`10.0305, -69.2635`). La telemetría solo se emite a partir del sensor físico GPS del teléfono.
+  * Si el permiso GPS no ha sido concedido, un modal de pantalla completa bloquea el terminal exigiendo activar la ubicación del celular.
+* **Simulación Localizada en Campus (Defensa Académica):**
+  * La simulación genera un circuito local con origen en la posición física real donde se encuentra el estudiante en la universidad (radio de 30-50m alrededor del aula), transmitiendo vía socket y REST para que el marcador se mueva en vivo sobre el campus en todos los mapas.
+* **Persistencia de Migas de Pan en Base de Datos:**
+  * Auto-migrada la columna `recent_breadcrumbs JSONB DEFAULT '[]'::jsonb` en la tabla `drivers`.
+  * Tanto en `driverController.js` como en `trackingSocket.js`, cada ping GPS actualiza `current_lat`, `current_lng` e inserta la ubicación en `driver_location_history` y acumula las últimas posiciones en `recent_breadcrumbs`.
+  * En `LiveFleetMap.jsx`, se renderiza una polilínea esmeralda (`#10b981`) con la estela reciente del conductor.
+* **Sustitución de Redirección Externa a Google Maps:**
+  * En `DriverView.jsx`, se suprimió el enlace a `google.com/maps/dir/...`. La navegación hacia el almacén o destinos se visualiza como polilínea interactiva directamente en el mapa Leaflet embebido de la app.
+* **Traductor de Google Maps en Tienda (`CustomerStorePage.jsx`):**
+  * Se incorporó un parser de enlaces y pines de Google Maps (`maps.google.com`, `goo.gl`, coordenadas `lat, lng`), traduciéndolos automáticamente a `dest_lat` y `dest_lng` para los pedidos.

@@ -70,6 +70,7 @@ const ensureColumns = async () => {
       ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_submitted_at TIMESTAMPTZ;
       ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_verified_at TIMESTAMPTZ;
       ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_notes TEXT;
+      ALTER TABLE drivers ADD COLUMN IF NOT EXISTS recent_breadcrumbs JSONB DEFAULT '[]'::jsonb;
 
       -- Tabla para histórico de telemetría de conductores (migas de pan GPS)
       CREATE TABLE IF NOT EXISTS driver_location_history (

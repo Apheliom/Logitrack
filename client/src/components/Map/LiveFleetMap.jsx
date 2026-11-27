@@ -116,7 +116,7 @@ const createDepotMarker = () => {
 };
 
 // Controlador dinámico del encuadre y zoom del mapa
-const MapFocusController = ({ trailCoords, routePolyline }) => {
+const MapFocusController = ({ trailCoords, routePolyline, driverPoints }) => {
   const map = useMap();
   useEffect(() => {
     if (!map) return;
@@ -130,8 +130,15 @@ const MapFocusController = ({ trailCoords, routePolyline }) => {
     } else if (routePolyline && routePolyline.length > 1) {
       const bounds = L.latLngBounds(routePolyline);
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15, animate: true });
+    } else if (driverPoints && driverPoints.length > 0) {
+      if (driverPoints.length === 1) {
+        map.setView(driverPoints[0], 15, { animate: true });
+      } else {
+        const bounds = L.latLngBounds(driverPoints);
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15, animate: true });
+      }
     }
-  }, [map, trailCoords, routePolyline]);
+  }, [map, trailCoords, routePolyline, driverPoints]);
   return null;
 };
 
@@ -241,7 +248,18 @@ export const LiveFleetMap = ({
         />
 
         {/* Re-encuadre y zoom automático al seleccionar rastro forense o ruta */}
-        <MapFocusController trailCoords={trailCoords} routePolyline={routePolyline} />
+        <MapFocusController
+          trailCoords={trailCoords}
+          routePolyline={routePolyline}
+          driverPoints={drivers
+            .map(d => {
+              const live = driverLocations[d.id];
+              const lat = live ? live.lat : Number(d.current_lat);
+              const lng = live ? live.lng : Number(d.current_lng);
+              return (!lat || !lng) ? null : [lat, lng];
+            })
+            .filter(Boolean)}
+        />
 
         {/* Depósito Central */}
         <Marker position={depotCoords} icon={createDepotMarker()}>
@@ -386,6 +404,31 @@ export const LiveFleetMap = ({
                 </div>
               </Popup>
             </Marker>
+          );
+        })}
+
+        {/* Traza de Migas de Pan Recientes de la Flota (Últimas Coordenadas del Teléfono) */}
+        {drivers.map((driver) => {
+          let crumbs = driver.recent_breadcrumbs;
+          if (typeof crumbs === 'string') {
+            try { crumbs = JSON.parse(crumbs); } catch { crumbs = []; }
+          }
+          if (!Array.isArray(crumbs) || crumbs.length < 2) return null;
+          const polyline = crumbs
+            .map(c => [Number(c.lat), Number(c.lng)])
+            .filter(c => !isNaN(c[0]) && !isNaN(c[1]));
+
+          return (
+            <Polyline
+              key={`crumbs-${driver.id}`}
+              positions={polyline}
+              pathOptions={{
+                color: '#10b981',
+                weight: 3,
+                opacity: 0.65,
+                dashArray: '4, 4'
+              }}
+            />
           );
         })}
 
