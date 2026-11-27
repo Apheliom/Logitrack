@@ -16,6 +16,7 @@ import {
   Phone,
   ShieldCheck,
   RotateCw,
+  RotateCcw,
   PlusCircle,
   Layers,
   Inbox,
@@ -102,6 +103,24 @@ const DriverMapBounds = ({ waypoints, currentCoords }) => {
   return null;
 };
 
+// Cálculo de distancia ortodrómica (Haversine) en metros para validación de geocerca
+const getDistanceInMeters = (lat1, lon1, lat2, lon2) => {
+  if (lat1 === undefined || lon1 === undefined || lat2 === undefined || lon2 === undefined ||
+      lat1 === null || lon1 === null || lat2 === null || lon2 === null) return 999999;
+  const R = 6371e3;
+  const phi1 = (Number(lat1) * Math.PI) / 180;
+  const phi2 = (Number(lat2) * Math.PI) / 180;
+  const deltaPhi = ((Number(lat2) - Number(lat1)) * Math.PI) / 180;
+  const deltaLambda = ((Number(lon2) - Number(lon1)) * Math.PI) / 180;
+
+  const a = Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
+            Math.cos(phi1) * Math.cos(phi2) *
+            Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return Math.round(R * c);
+};
+
 export const DriverView = () => {
   const { user } = useAuth();
   const { sendDriverGPS } = useSocket();
@@ -127,7 +146,11 @@ export const DriverView = () => {
   const [tipText, setTipText] = useState('');
   const [submittingTip, setSubmittingTip] = useState(false);
   const [simRunning, setSimRunning] = useState(false);
+  const [simCompleted, setSimCompleted] = useState(false);
   const [simPosition, setSimPosition] = useState(null); // { lat, lng }
+  const [geofenceAlertOrder, setGeofenceAlertOrder] = useState(null);
+  const simRunningRef = useRef(false);
+  const simOriginRef = useRef(null);
   const simTimerRef = useRef(null);
   const simStepRef = useRef(0);
   const { socket, isConnected } = useSocket();
@@ -252,6 +275,9 @@ export const DriverView = () => {
     if (navigator.geolocation) {
       watchSubscriptionId = navigator.geolocation.watchPosition(
         (position) => {
+          // Si la simulación está activa, no sobreescribir con el sensor físico
+          if (simRunningRef.current) return;
+
           const { latitude, longitude } = position.coords;
           setGpsGranted(true);
           setGpsPromptBlocked(false);
@@ -261,7 +287,7 @@ export const DriverView = () => {
         },
         (error) => {
           console.warn('[Driver GPS Watch Warning]', error.message);
-          if (!lastCoordsRef.current) {
+          if (!lastCoordsRef.current && !simRunningRef.current) {
             setGpsPromptBlocked(true);
           }
         },
@@ -274,6 +300,7 @@ export const DriverView = () => {
 
     // Pulso constante cada 4 segundos con las últimas coordenadas REALES adquiridas
     keepAliveTimer = setInterval(() => {
+      if (simRunningRef.current) return;
       if (lastCoordsRef.current) {
         broadcastGps(lastCoordsRef.current.lat, lastCoordsRef.current.lng);
       }
@@ -289,69 +316,63 @@ export const DriverView = () => {
     };
   }, [driverId, user]);
 
-  // ─── Simulador de Recorrido para Defensa (Origen: Ubicación Real del Alumno en el Campus) ───
-  const buildSimWaypoints = () => {
-    const base = lastCoordsRef.current || currentCoords || { lat: 10.0305, lng: -69.2635 };
+  // ─── Simulador de Recorrido Realista hacia Destino (Termina en la parada) ───
+  const buildSimWaypoints = (targetOrder = null) => {
+    const base = simOriginRef.current || lastCoordsRef.current || currentCoords || { lat: 10.0305, lng: -69.2635 };
     const baseLat = Number(base.lat);
     const baseLng = Number(base.lng);
-    const steps = [{ lat: baseLat, lng: baseLng }];
+    simOriginRef.current = { lat: baseLat, lng: baseLng };
 
-    const activeOrdersWithCoords = assignedOrders.filter(o => o.dest_lat && o.dest_lng);
-    if (activeOrdersWithCoords.length > 0) {
-      for (const order of activeOrdersWithCoords) {
-        const dLat = Number(order.dest_lat);
-        const dLng = Number(order.dest_lng);
-        const prev = steps[steps.length - 1];
-        for (let i = 1; i <= 6; i++) {
-          const t = i / 6;
-          const jLat = (Math.random() - 0.5) * 0.0001;
-          const jLng = (Math.random() - 0.5) * 0.0001;
-          steps.push({
-            lat: Number((prev.lat + (dLat - prev.lat) * t + jLat).toFixed(6)),
-            lng: Number((prev.lng + (dLng - prev.lng) * t + jLng).toFixed(6))
-          });
-        }
-        steps.push({ lat: dLat, lng: dLng });
-      }
-      const last = steps[steps.length - 1];
-      for (let i = 1; i <= 4; i++) {
-        const t = i / 4;
-        steps.push({
-          lat: Number((last.lat + (baseLat - last.lat) * t).toFixed(6)),
-          lng: Number((last.lng + (baseLng - last.lng) * t).toFixed(6))
-        });
-      }
+    // Determinar destino exacto de entrega
+    let destLat = baseLat + 0.0022;
+    let destLng = baseLng + 0.0019;
+
+    if (targetOrder && targetOrder.dest_lat && targetOrder.dest_lng) {
+      destLat = Number(targetOrder.dest_lat);
+      destLng = Number(targetOrder.dest_lng);
     } else {
-      // Circuito dinámico en el campus universitario (~30 a 50 metros del aula)
-      const offsets = [
-        [0.00030, 0.00018],
-        [0.00042, -0.00012],
-        [0.00022, -0.00030],
-        [-0.00012, -0.00028],
-        [-0.00030, -0.00008],
-        [-0.00022, 0.00020],
-        [0.00008, 0.00018],
-        [0, 0]
-      ];
-      for (const [dLat, dLng] of offsets) {
-        steps.push({
-          lat: Number((baseLat + dLat).toFixed(6)),
-          lng: Number((baseLng + dLng).toFixed(6))
-        });
+      const orderCandidate = assignedOrders.find(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED') ||
+                             assignedOrders.find(o => o.dest_lat && o.dest_lng);
+      if (orderCandidate) {
+        destLat = Number(orderCandidate.dest_lat);
+        destLng = Number(orderCandidate.dest_lng);
       }
     }
+
+    const steps = [{ lat: baseLat, lng: baseLng }];
+    const totalSteps = 16;
+
+    for (let i = 1; i <= totalSteps; i++) {
+      const t = i / totalSteps;
+      const isFinal = (i === totalSteps);
+      // Trayectoria realista con curvaturas callejeras hasta arribar al destino exacto
+      const jitterLat = isFinal ? 0 : (Math.sin(t * Math.PI * 2) * 0.00007);
+      const jitterLng = isFinal ? 0 : (Math.cos(t * Math.PI * 2) * 0.00007);
+      steps.push({
+        lat: Number((baseLat + (destLat - baseLat) * t + jitterLat).toFixed(6)),
+        lng: Number((baseLng + (destLng - baseLng) * t + jitterLng).toFixed(6))
+      });
+    }
+
     return steps;
   };
 
-  const startSimulation = () => {
+  const startSimulation = (targetOrder = null) => {
+    if (disputeWarning) {
+      alert('Acción restringida: Tienes un pedido en disputa pericial. El modo simulación está inhabilitado por auditoría de despacho central para garantizar tu retorno con GPS real.');
+      return;
+    }
     if (simRunning) return;
-    const waypoints = buildSimWaypoints();
+
+    const waypoints = buildSimWaypoints(targetOrder);
     simStepRef.current = 0;
+    simRunningRef.current = true;
     setSimRunning(true);
-    setStatusMessage('Simulación en campus activa — Transmitiendo coordenadas en vivo a todos los mapas.');
+    setSimCompleted(false);
+    setStatusMessage('Simulación de ruta hacia destino activa — Transmitiendo coordenadas en vivo.');
 
     simTimerRef.current = setInterval(async () => {
-      const idx = simStepRef.current % waypoints.length;
+      const idx = simStepRef.current;
       const wp = waypoints[idx];
       setSimPosition({ lat: wp.lat, lng: wp.lng });
       setCurrentCoords({ lat: wp.lat, lng: wp.lng });
@@ -370,14 +391,25 @@ export const DriverView = () => {
 
       simStepRef.current += 1;
 
-      // Al completar el recorrido, detener automáticamente
+      // Al alcanzar el destino de entrega, el vehículo SE QUEDA EN EL LUGAR
       if (simStepRef.current >= waypoints.length) {
         clearInterval(simTimerRef.current);
         simTimerRef.current = null;
+        simRunningRef.current = false;
         setSimRunning(false);
-        setStatusMessage('Simulación de recorrido completada. GPS permanente retomado.');
+        setSimCompleted(true);
+        setStatusMessage(`Vehículo arribó al punto de entrega (${wp.lat.toFixed(5)}, ${wp.lng.toFixed(5)}). Geocerca autorizada (0m). Listo para firmar.`);
       }
-    }, 1500);
+    }, 1400);
+  };
+
+  const restartSimulation = (targetOrder = null) => {
+    if (simOriginRef.current) {
+      setCurrentCoords(simOriginRef.current);
+      lastCoordsRef.current = simOriginRef.current;
+    }
+    setSimCompleted(false);
+    startSimulation(targetOrder);
   };
 
   const stopSimulation = () => {
@@ -385,8 +417,10 @@ export const DriverView = () => {
       clearInterval(simTimerRef.current);
       simTimerRef.current = null;
     }
+    simRunningRef.current = false;
     setSimRunning(false);
     setSimPosition(null);
+    setSimCompleted(false);
     setStatusMessage('GPS permanente activo: emitiendo señal en tiempo real.');
   };
 
@@ -839,21 +873,34 @@ export const DriverView = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            {!simRunning ? (
-              <button
-                onClick={startSimulation}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition"
-              >
-                <Play className="w-3.5 h-3.5" />
-                <span>Simular Recorrido en Campus</span>
-              </button>
-            ) : (
+            {disputeWarning ? (
+              <span className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 text-xs font-bold">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                <span>Simulación Bloqueada por Disputa</span>
+              </span>
+            ) : simRunning ? (
               <button
                 onClick={stopSimulation}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold shadow-xs transition"
               >
                 <Square className="w-3.5 h-3.5" />
                 <span>Detener Simulación</span>
+              </button>
+            ) : simCompleted ? (
+              <button
+                onClick={() => restartSimulation()}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Repetir Simulación a Destino</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => startSimulation()}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>Simular Recorrido a Destino</span>
               </button>
             )}
           </div>
@@ -862,7 +909,14 @@ export const DriverView = () => {
         {simRunning && (
           <div className="flex items-center gap-2 text-xs text-blue-800 bg-blue-50 border border-blue-200 p-2.5 rounded-xl">
             <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse shrink-0" />
-            <span>Simulación activa en campus — El marcador se mueve en tiempo real en todos los mapas del sistema.</span>
+            <span>Simulación activa en curso — Vehículo desplazándose paso a paso hacia el destino. La telemetría física está en pausa para la demostración académica.</span>
+          </div>
+        )}
+
+        {simCompleted && (
+          <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+            <span>Vehículo arribó a la dirección de entrega. El conductor está posicionado en el destino (Distancia: 0m, dentro de geocerca permitida).</span>
           </div>
         )}
 
@@ -1060,42 +1114,99 @@ export const DriverView = () => {
                 )}
 
                 {/* Acciones de la parada */}
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${order.dest_lat},${order.dest_lng}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
-                  >
-                    <Navigation className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Google Maps</span>
-                  </a>
+                {(() => {
+                  const distMeters = (order.dest_lat && order.dest_lng)
+                    ? getDistanceInMeters(activeCoords.lat, activeCoords.lng, order.dest_lat, order.dest_lng)
+                    : null;
+                  const isWithinGeofence = distMeters !== null && distMeters <= 100;
 
-                  {order.status !== 'DELIVERED' ? (
-                    <div className="flex items-center gap-2">
-                      {order.status !== 'IN_TRANSIT' && (
+                  return (
+                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
                         <button
-                          onClick={() => handleStartDelivery(order.id)}
-                          className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-xs"
+                          type="button"
+                          onClick={() => {
+                            const el = document.getElementById('driver-map-section');
+                            if (el) el.scrollIntoView({ behavior: 'smooth' });
+                          }}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
                         >
-                          Iniciar Ruta
+                          <Navigation className="w-3.5 h-3.5 text-blue-600" />
+                          <span>Ver en Mapa</span>
                         </button>
+
+                        {distMeters !== null && (
+                          isWithinGeofence ? (
+                            <span className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                              <MapPin className="w-3 h-3 text-emerald-600" />
+                              <span>En Rango ({distMeters}m)</span>
+                            </span>
+                          ) : (
+                            <span className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-semibold">
+                              <MapPin className="w-3 h-3 text-slate-400" />
+                              <span>A {distMeters > 1000 ? `${(distMeters / 1000).toFixed(1)} km` : `${distMeters}m`}</span>
+                            </span>
+                          )
+                        )}
+                      </div>
+
+                      {order.status !== 'DELIVERED' ? (
+                        <div className="flex items-center gap-2">
+                          {!simRunning && !disputeWarning && !isWithinGeofence && order.dest_lat && order.dest_lng && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                startSimulation(order);
+                                const el = document.getElementById('driver-map-section');
+                                if (el) el.scrollIntoView({ behavior: 'smooth' });
+                              }}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold transition"
+                              title="Simular desplazamiento paso a paso a esta entrega"
+                            >
+                              <Play className="w-3 h-3 text-blue-600" />
+                              <span>Simular Ruta</span>
+                            </button>
+                          )}
+
+                          {order.status !== 'IN_TRANSIT' && (
+                            <button
+                              type="button"
+                              onClick={() => handleStartDelivery(order.id)}
+                              className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-xs"
+                            >
+                              Iniciar Ruta
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (order.dest_lat && order.dest_lng && distMeters !== null && distMeters > 100) {
+                                setGeofenceAlertOrder({
+                                  ...order,
+                                  distance: distMeters
+                                });
+                              } else {
+                                setSelectedOrderForSignature(order);
+                              }
+                            }}
+                            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-white text-xs font-bold transition shadow-xs ${
+                              isWithinGeofence ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-slate-700 hover:bg-slate-800'
+                            }`}
+                          >
+                            <CheckCircle className="w-3.5 h-3.5" />
+                            <span>Firmar y Entregar</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="flex items-center gap-1.5 text-xs text-emerald-700 font-bold bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200">
+                          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                          <span>Completado</span>
+                        </span>
                       )}
-                      <button
-                        onClick={() => setSelectedOrderForSignature(order)}
-                        className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs"
-                      >
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        <span>Firmar y Entregar</span>
-                      </button>
                     </div>
-                  ) : (
-                    <span className="flex items-center gap-1.5 text-xs text-emerald-700 font-bold bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                      <span>Completado</span>
-                    </span>
-                  )}
-                </div>
+                  );
+                })()}
               </div>
             ))
           )}
@@ -1222,6 +1333,72 @@ export const DriverView = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Modal de Advertencia de Geocerca (Bloqueo Anti-Fraude) */}
+      {geofenceAlertOrder && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 shrink-0">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-base font-bold text-slate-900">Restricción de Geocerca Activa</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Control Anti-Fraude de Entrega Presencial</p>
+              </div>
+              <button
+                onClick={() => setGeofenceAlertOrder(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+              <p className="font-semibold flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Te encuentras a {geofenceAlertOrder.distance > 1000 ? `${(geofenceAlertOrder.distance / 1000).toFixed(1)} km` : `${geofenceAlertOrder.distance} metros`} del punto de entrega.</span>
+              </p>
+              <p className="text-amber-800 leading-relaxed">
+                Por política de seguridad y auditoría de la plataforma, la firma y entrega digital solo puede completarse cuando el repartidor se encuentra a menos de <strong>100 metros</strong> del destino verificado del cliente.
+              </p>
+            </div>
+
+            <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200 space-y-1 text-xs">
+              <div className="text-slate-500 text-[11px] font-semibold">Dirección de Destino:</div>
+              <div className="font-bold text-slate-800">{geofenceAlertOrder.destination_address || 'Coordenadas registradas'}</div>
+              <div className="text-slate-400 text-[11px]">Guía: {geofenceAlertOrder.tracking_number}</div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-2 pt-2">
+              {!disputeWarning && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const orderToSim = geofenceAlertOrder;
+                    setGeofenceAlertOrder(null);
+                    startSimulation(orderToSim);
+                    const el = document.getElementById('driver-map-section');
+                    if (el) el.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="w-full sm:flex-1 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Simular Llegada al Destino</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setGeofenceAlertOrder(null)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
 
     </div>

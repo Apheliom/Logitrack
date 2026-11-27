@@ -98,6 +98,17 @@ logitrack/
   * Variantes explícitas tipadas (`StatusBadge variant="IN_TRANSIT"`) eliminando props booleanas redundantes.
   * Aislamiento del estado de telemetría en sub-árboles de mapa para evitar re-renderizados innecesarios del dashboard y de la barra de navegación.
 * **Optimización de Rendimiento (`react-best-practices`):**
+  * Skeletons accesibles (`aria-busy="true"`) para la carga de datos.
+  * `createPortal` para el aislamiento de modales de firma, alertas periciales y avisos de geocerca directamente en `document.body` con índices Z ultra-altos (`z-[9999]`).
+
+---
+
+## 9. Telemetría GPS Móvil Real vs Simulación Académica y Geocerca Anti-Fraude
+* **Captura de Telemetría Real por Hardware:** Integración de la Web Geolocation API con `watchPosition` de alta precisión (`enableHighAccuracy: true`) y temporizador keep-alive de 4 segundos. Transmisión continua a través de WebSockets (`telemetry:driver_location`) y persistencia en PostgreSQL (`driver_location_history` y columna JSONB `recent_breadcrumbs` en `drivers`, almacenando cronológicamente las últimas 3 coordenadas registradas).
+* **Aislamiento de Simulación Académica:** Cuando el conductor activa la simulación en campus para la defensa de la materia, la variable de referencia `simRunningRef.current` silencia el sensor físico del teléfono, impidiendo que el hardware sobrescriba la trayectoria de prueba.
+* **Comportamiento Realista de Simulación hacia Destino:** El simulador interpola una ruta callejera paso a paso entre la posición actual y el destino de entrega registrado. Al llegar al destino final, el vehículo **permanece estacionado en el punto de entrega** (sin bucles continuos) y habilita la opción de "Repetir Simulación a Destino" o proceder con la entrega.
+* **Control Anti-Fraude por Geocerca (Haversine <= 100m):** Se implementa la fórmula de Haversine para calcular la distancia ortodrómica exacta entre el repartidor y las coordenadas del cliente (`dest_lat`, `dest_lng`). Si el repartidor intenta "Firmar y Entregar" estando a más de 100 metros, la acción queda bloqueada y se despliega un modal pericial de advertencia indicando la distancia actual y las políticas de auditoría.
+* **Bloqueo de Simulación a Repartidores en Disputa:** Si una orden es marcada por un cliente como "NO ENTREGADO" (`is_disputed = true`), el sistema bloquea por completo el modo simulación para ese conductor, forzándolo a emitir su señal de GPS de hardware real en su retorno al Almacén Central de Cabudare.
   * Lecturas concurrentes con `Promise.all` para eliminar cascadas (waterfalls).
   * Renderizado condicional mediante ternarios estrictos (`condition ? <A /> : null`).
   * Micro-skeletons con `aria-busy` durante estados de carga para eliminar saltos de maquetación (CLS).
