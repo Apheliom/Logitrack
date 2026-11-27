@@ -4,7 +4,8 @@ import { api } from '../api/client';
 import {
   Truck, User, Phone, Star, CheckCircle2, Clock,
   Edit3, MessageSquare, AlertCircle, RotateCw, X,
-  Shield, Check, ArrowRight, Mail, Key
+  Shield, Check, ArrowRight, Mail, Key, ShieldCheck,
+  FileText, Camera
 } from 'lucide-react';
 import { MetricCard } from '../components/UI/MetricCard';
 import { Badge } from '../components/UI/Badge';
@@ -17,6 +18,12 @@ export const AdminDriversPage = () => {
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState(null);
 
+  // Estado para Auditoría Pericial KYC
+  const [kycReviewDriver, setKycReviewDriver] = useState(null);
+  const [kycNotes, setKycNotes] = useState('');
+  const [kycActionLoading, setKycActionLoading] = useState(false);
+  const [kycMsg, setKycMsg] = useState(null);
+
   // Formulario de edición
   const [formData, setFormData] = useState({
     full_name: '',
@@ -28,6 +35,32 @@ export const AdminDriversPage = () => {
     status: 'IDLE',
     is_available: true
   });
+
+  const handleKycReview = async (status) => {
+    if (!kycReviewDriver) return;
+    setKycActionLoading(true);
+    setKycMsg(null);
+    try {
+      const res = await api.post(`/drivers/${kycReviewDriver.id}/kyc-review`, {
+        status,
+        notes: kycNotes
+      });
+      if (res.success) {
+        setKycMsg({ type: 'success', text: res.message });
+        await loadData();
+        setTimeout(() => {
+          setKycReviewDriver(null);
+          setKycMsg(null);
+        }, 1300);
+      } else {
+        setKycMsg({ type: 'error', text: res.message || 'Error al procesar revisión KYC.' });
+      }
+    } catch (err) {
+      setKycMsg({ type: 'error', text: err.message || 'Fallo de conexión al revisar KYC.' });
+    } finally {
+      setKycActionLoading(false);
+    }
+  };
 
   const loadData = async () => {
     try {
@@ -196,6 +229,29 @@ export const AdminDriversPage = () => {
                       }`}>
                         {driver.status === 'ON_DELIVERY' ? 'En ruta' : (driver.status === 'IDLE' || driver.status === 'AVAILABLE' || driver.is_available) ? 'Disponible' : 'Inactivo'}
                       </span>
+
+                      {/* Badge KYC */}
+                      {driver.kyc_status === 'VERIFIED' ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                          <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                          <span>KYC Verificado</span>
+                        </span>
+                      ) : driver.kyc_status === 'PENDING' ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 flex items-center gap-1 animate-pulse">
+                          <Clock className="w-3 h-3 text-amber-600" />
+                          <span>KYC Pendiente</span>
+                        </span>
+                      ) : driver.kyc_status === 'REJECTED' ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3 text-rose-600" />
+                          <span>KYC Rechazado</span>
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 flex items-center gap-1">
+                          <Shield className="w-3 h-3 text-slate-400" />
+                          <span>Sin KYC</span>
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1.5 font-medium">
@@ -238,6 +294,23 @@ export const AdminDriversPage = () => {
                       <div className="text-[10px] text-slate-500">Completadas</div>
                     </div>
                   </div>
+
+                  {/* Botón Auditar KYC */}
+                  <button
+                    onClick={() => {
+                      setKycReviewDriver(driver);
+                      setKycNotes(driver.kyc_notes || '');
+                      setKycMsg(null);
+                    }}
+                    className={`flex items-center gap-1.5 px-3.5 py-2 border rounded-xl text-xs font-bold transition shadow-xs ${
+                      driver.kyc_status === 'PENDING'
+                        ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    <ShieldCheck className={`w-3.5 h-3.5 ${driver.kyc_status === 'PENDING' ? 'text-white' : 'text-blue-600'}`} />
+                    <span>Auditar KYC</span>
+                  </button>
 
                   {/* Botón Editar */}
                   <button
@@ -494,6 +567,173 @@ export const AdminDriversPage = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal de Auditoría Pericial KYC */}
+      {kycReviewDriver && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-150 max-h-[92vh] overflow-y-auto space-y-6">
+            <button
+              onClick={() => { setKycReviewDriver(null); setKycMsg(null); }}
+              className="absolute top-6 right-6 text-slate-400 hover:text-slate-700 p-1.5 rounded-full hover:bg-slate-100 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            {/* Header del Expediente */}
+            <div className="flex items-center gap-3">
+              <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl border border-blue-100">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg font-bold text-slate-900">
+                    Expediente Biométrico KYC
+                  </h3>
+                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                    kycReviewDriver.kyc_status === 'VERIFIED'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : kycReviewDriver.kyc_status === 'PENDING'
+                      ? 'bg-amber-50 text-amber-800 border-amber-300'
+                      : kycReviewDriver.kyc_status === 'REJECTED'
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                  }`}>
+                    {kycReviewDriver.kyc_status === 'VERIFIED' ? 'Certificado' : kycReviewDriver.kyc_status === 'PENDING' ? 'En Revisión' : kycReviewDriver.kyc_status === 'REJECTED' ? 'Rechazado' : 'Sin Remitir'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Conductor: <strong className="text-slate-800">{kycReviewDriver.full_name}</strong> • {kycReviewDriver.email}
+                </p>
+              </div>
+            </div>
+
+            {/* Feedback Message */}
+            {kycMsg && (
+              <div className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2 border ${
+                kycMsg.type === 'success'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-rose-50 text-rose-800 border-rose-200'
+              }`}>
+                {kycMsg.type === 'success' ? <Check className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+                <span>{kycMsg.text}</span>
+              </div>
+            )}
+
+            {/* Cotejo Visual: Reconocimiento Facial vs Cédula */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Selfie en Vivo */}
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Camera className="w-4 h-4 text-blue-600" />
+                    <span>Selfie Facial en Vivo</span>
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-mono">WebRTC Cam</span>
+                </div>
+
+                <div className="h-56 bg-slate-900 rounded-xl overflow-hidden border border-slate-300 flex items-center justify-center">
+                  {kycReviewDriver.kyc_selfie ? (
+                    <img
+                      src={kycReviewDriver.kyc_selfie}
+                      alt="Selfie Facial"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="text-center p-4 text-slate-400 space-y-2">
+                      <Camera className="w-8 h-8 mx-auto text-slate-600" />
+                      <p className="text-xs">No hay captura facial registrada aún.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Cédula de Identidad */}
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-emerald-600" />
+                    <span>Cédula de Identidad</span>
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-mono">Anverso</span>
+                </div>
+
+                <div className="h-56 bg-slate-900 rounded-xl overflow-hidden border border-slate-300 flex items-center justify-center">
+                  {kycReviewDriver.kyc_document_front ? (
+                    <img
+                      src={kycReviewDriver.kyc_document_front}
+                      alt="Cédula Frontal"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <div className="text-center p-4 text-slate-400 space-y-2">
+                      <FileText className="w-8 h-8 mx-auto text-slate-600" />
+                      <p className="text-xs">No hay foto de documento registrada.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Observaciones y Notas Periciales */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Dictamen / Observaciones Periciales de Identidad
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Indica notas del cotejo, motivos de rechazo o aprobación..."
+                value={kycNotes}
+                onChange={(e) => setKycNotes(e.target.value)}
+                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+              />
+              {kycReviewDriver.kyc_notes && (
+                <p className="text-[11px] text-slate-500 italic">
+                  Nota previa archivada: "{kycReviewDriver.kyc_notes}"
+                </p>
+              )}
+            </div>
+
+            {/* Acciones de Validación */}
+            <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => { setKycReviewDriver(null); setKycMsg(null); }}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition"
+              >
+                Cerrar Expediente
+              </button>
+
+              <div className="w-full sm:w-auto flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={kycActionLoading}
+                  onClick={() => handleKycReview('REJECTED')}
+                  className="flex-1 sm:flex-initial px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition disabled:opacity-50 flex items-center justify-center gap-1.5"
+                >
+                  <AlertCircle className="w-4 h-4 text-rose-600" />
+                  <span>Rechazar Expediente</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={kycActionLoading}
+                  onClick={() => handleKycReview('VERIFIED')}
+                  className="flex-1 sm:flex-initial px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-50 flex items-center justify-center gap-1.5"
+                >
+                  {kycActionLoading ? (
+                    <RotateCw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4" />
+                  )}
+                  <span>Aprobar y Certificar Conductor</span>
+                </button>
+              </div>
+            </div>
+
           </div>
         </div>,
         document.body

@@ -54,6 +54,23 @@ const ensureColumns = async () => {
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS driver_return_ack BOOLEAN DEFAULT false;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS driver_return_ack_at TIMESTAMPTZ;
 
+      -- Columnas KYC (Conozca a su Cliente / Conductor) para Cédula y Reconocimiento Facial
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(20) DEFAULT 'UNVERIFIED';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_document_front TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_document_back TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_selfie TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_submitted_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_verified_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_notes TEXT;
+
+      ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(20) DEFAULT 'UNVERIFIED';
+      ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_document_front TEXT;
+      ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_document_back TEXT;
+      ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_selfie TEXT;
+      ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_submitted_at TIMESTAMPTZ;
+      ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_verified_at TIMESTAMPTZ;
+      ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_notes TEXT;
+
       -- Tabla para histórico de telemetría de conductores (migas de pan GPS)
       CREATE TABLE IF NOT EXISTS driver_location_history (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

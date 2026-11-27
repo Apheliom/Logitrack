@@ -132,6 +132,8 @@ const getDriversAdminOverview = async (req, res) => {
     const driversResult = await db.query(
       `SELECT d.id, d.user_id, d.vehicle_type, d.license_plate, d.current_lat, d.current_lng,
               d.is_available, d.status, d.last_ping,
+              d.kyc_status, d.kyc_document_front, d.kyc_document_back, d.kyc_selfie,
+              d.kyc_submitted_at, d.kyc_verified_at, d.kyc_notes,
               u.full_name, u.email, u.phone,
               COALESCE(COUNT(CASE WHEN o.status IN ('PENDING', 'ASSIGNED', 'IN_TRANSIT') THEN 1 END), 0)::integer AS active_orders_count,
               COALESCE(COUNT(CASE WHEN o.status = 'DELIVERED' THEN 1 END), 0)::integer AS delivered_orders_count,
@@ -301,11 +303,94 @@ const getDriverLocationHistory = async (req, res) => {
   }
 };
 
+const reviewDriverKYC = async (req, res) => {
+  try {
+    const { driverId } = req.params;
+    const { status, notes } = req.body;
+
+    if (!['VERIFIED', 'REJECTED'].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Estado de KYC inválido. Valores aceptados: VERIFIED, REJECTED.'
+      });
+    }
+
+    const driverQuery = await db.query('SELECT user_id FROM drivers WHERE id = $1', [driverId]);
+    if (driverQuery.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Conductor no encontrado.' });
+    }
+    const userId = driverQuery.rows[0].user_id;
+
+    await db.query(
+      `UPDATE drivers 
+       SET kyc_status = $1, kyc_notes = $2, kyc_verified_at = NOW(),
+           is_available = CASE WHEN $1 = 'VERIFIED' THEN true ELSE is_available END
+       WHERE id = $3`,
+      [status, notes || null, driverId]
+    );
+
+    await db.query(
+      `UPDATE users 
+       SET kyc_status = $1, kyc_notes = $2, kyc_verified_at = NOW()
+       WHERE id = $3`,
+      [status, notes || null, userId]
+    );
+
+    const notifTitle = status === 'VERIFIED' 
+      ? '¡Expediente KYC Aprobado!' 
+      : 'Expediente KYC Rechazado';
+    const notifMsg = status === 'VERIFIED'
+      ? 'Tu identidad y cédula han sido validadas exitosamente por Despacho Central. Tu perfil de conductor está completamente operativo.'
+      : `Tu verificación de identidad no fue aprobada. Motivo: ${notes || 'Documento no legible o discordancia facial'}. Por favor actualiza tu documentación.`;
+
+    await db.query(
+      `INSERT INTO system_notifications (user_id, role_target, title, message, type, reference_id)
+       VALUES ($1, 'DRIVER', $2, $3, $4, $5)`,
+      [userId, notifTitle, notifMsg, status === 'VERIFIED' ? 'SUCCESS' : 'WARNING', driverId]
+    );
+
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        io.emit('notification:new', {
+          userId,
+          title: notifTitle,
+          message: notifMsg,
+          type: status === 'VERIFIED' ? 'SUCCESS' : 'WARNING',
+          reference_id: driverId
+        });
+        io.emit('driver:kyc_updated', {
+          driverId,
+          userId,
+          status,
+          notes
+        });
+      }
+    } catch (e) {
+      console.warn('[Socket Driver KYC Review Warning]', e.message);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Expediente KYC ${status === 'VERIFIED' ? 'aprobado' : 'rechazado'} correctamente.`,
+      kyc_status: status
+    });
+  } catch (err) {
+    console.error('[DriverController.reviewDriverKYC Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al procesar la revisión de KYC.',
+      error: err.message
+    });
+  }
+};
+
 module.exports = {
   getAllDrivers,
   updateDriverLocation,
   updateDriverStatus,
   getDriversAdminOverview,
   updateDriverAdminProfile,
-  getDriverLocationHistory
+  getDriverLocationHistory,
+  reviewDriverKYC
 };

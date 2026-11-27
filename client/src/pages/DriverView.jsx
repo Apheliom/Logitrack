@@ -610,11 +610,21 @@ export const DriverView = () => {
               <Navigation className="w-6 h-6" strokeWidth={2} />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-bold text-slate-900">{user?.full_name || 'Conductor'}</h1>
                 <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
                   {user?.vehicle_type || 'Vehículo'}
                 </span>
+                {user?.kyc_status === 'VERIFIED' ? (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                    <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                    <span>KYC Verificado</span>
+                  </span>
+                ) : user?.kyc_status === 'PENDING' ? (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                    KYC en Revisión Pericial
+                  </span>
+                ) : null}
               </div>
               <p className="text-xs text-slate-500 mt-0.5">Terminal móvil de ruta y despacho</p>
             </div>

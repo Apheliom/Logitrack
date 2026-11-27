@@ -156,3 +156,43 @@ logitrack/
   * Se dotó a cada tarjeta de pedido de una identidad cromática de alto impacto según su estado: Esmeralda para `DELIVERED`, Índigo para `IN_TRANSIT`, Azul cielo para `ASSIGNED`, Ámbar para `PENDING` y Carmesí para `DISPUTED`.
   * En los pedidos entregados, el botón de acción principal se actualizó a *"Ver Historial"*.
   * Se incorporó el **Panel In-Line de Validación y Calificación**: el cliente puede calificar con 1 a 5 estrellas, dejar comentarios y validar la recepción (`SELF`, `THIRD_PARTY`, `NOT_RECEIVED`) directamente en su lista de compras, sin necesidad de ser redirigido a la página de rastreo.
+
+---
+
+## 12. Restricción de Registro Administrativo, Auditoría de Autenticación y Factibilidad KYC
+* **Blindaje del Registro Público contra Cuentas de Administrador:**
+  * En `server/src/controllers/authController.js`, se implementó una verificación estricta sobre el campo `role`. Si se intenta enviar `role: 'ADMIN'`, el servidor responde con error `403 Forbidden` (`Acceso restringido: No está permitido el autoregistro de cuentas de Administrador`). Los únicos roles permitidos en el registro público son `CLIENT` y `DRIVER`.
+  * En `client/src/pages/RegisterPage.jsx`, se eliminó la opción `ADMIN` del selector visual (`Select`), limitando la selección exclusivamente a "Cliente (Comprador)" y "Repartidor (Conductor)". Además, al completar el registro, los clientes son redirigidos automáticamente al catálogo de compras (`/store`).
+* **Auditoría Integral del Sistema y Endpoints:**
+  * Verificación automatizada de registro y login tanto para perfiles cliente como conductor.
+  * Verificación de persistencia en PostgreSQL / Supabase y validación de hash bcrypt de contraseñas.
+* **Evaluación Técnica de Factibilidad: Módulo KYC (Reconocimiento Facial y Cédula de Identidad):**
+  * **Factibilidad:** 100% viable en la arquitectura MERN/PERN actual.
+  * **Alternativa A (Nativa / Frontend WebRTC + Canvas + Base de Datos):**
+    * Interfaz en el registro con captura de video en vivo (`navigator.mediaDevices.getUserMedia`) para toma de selfie y captura de imagen frontal/reverso de la Cédula de Identidad.
+    * Verificación básica de vivacidad (Liveness detection) mediante Canvas / Shape Detection API (detección de rostro en el encuadre).
+    * Almacenamiento seguro en Supabase / PostgreSQL con columnas `kyc_status` (`PENDING`, `VERIFIED`, `REJECTED`), `kyc_document_url` y `kyc_selfie_url`. Permite que el Administrador valide en su panel el documento contra la foto. Costo de implementación: \$0 USD en APIs externas.
+  * **Alternativa B (Servicios Cloud IA - OCR & Biometría Automatizada):**
+    * Envío de imágenes a microservicio con AWS Rekognition (CompareFaces) o Google Cloud Vision (OCR para extraer nombre y cédula automáticamente y contrastar con los datos del formulario). Requiere credenciales cloud y costo por transacción.
+
+---
+
+## 13. Implementación Integral del Módulo KYC (WebRTC Biométrico y Auditoría Pericial de Cédula)
+* **Base de Datos y Esquema:**
+  * Se auto-migraron en `server/src/config/db.js` las columnas en `users` y `drivers`:
+    `kyc_status` (`UNVERIFIED`, `PENDING`, `VERIFIED`, `REJECTED`), `kyc_document_front`, `kyc_document_back`, `kyc_selfie`, `kyc_submitted_at`, `kyc_verified_at`, `kyc_notes`.
+* **Endpoints Backend:**
+  * En `server/src/controllers/authController.js`: Recepción de imágenes KYC durante el registro (`register`) y endpoint dedicado `POST /api/auth/kyc/submit`.
+  * En `server/src/controllers/driverController.js` y `driverRoutes.js`: Endpoint administrativo `POST /api/drivers/:id/kyc-review` para aprobar (`VERIFIED`) o rechazar (`REJECTED`) expedientes con emisión de notificación y socket en tiempo real.
+* **Componente de Captura WebRTC (`KYCCaptureModal.jsx`):**
+  * Acceso directo a hardware de cámara web con `navigator.mediaDevices.getUserMedia`.
+  * Modo Selfie con óvalo perimetral guía centrado y modo Documento con marco rectangular proporcional a la Cédula de Identidad.
+  * Renderizado sobre `<canvas>` con compresión JPEG defensiva (calidad 0.82) para optimizar transferencia de red.
+  * Selector alternativo para carga de archivo si la cámara estuviera bloqueada por permisos.
+* **Flujo de Registro (`RegisterPage.jsx`):**
+  * Integración de tarjetas interactivas de reconocimiento facial y cédula.
+  * Para conductores de flota, se requiere obligatoriamente la captura previa para someter el registro a revisión.
+* **Módulo de Auditoría en Despacho Central (`AdminDriversPage.jsx`):**
+  * Badges visuales de estado KYC en cada fila de conductor (`KYC Verificado`, `KYC Pendiente`, `KYC Rechazado`, `Sin KYC`).
+  * Modal pericial con cotejo visual lado a lado (Selfie WebRTC vs Cédula de Identidad Frontal).
+  * Panel de dictamen pericial con botones para certificar y habilitar inmediatamente al conductor o rechazar con observaciones archivadas.

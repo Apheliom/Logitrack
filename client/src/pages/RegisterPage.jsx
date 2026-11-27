@@ -1,40 +1,45 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Truck, User, Mail, Lock, Phone, ArrowRight } from 'lucide-react';
-
-const Field = ({ label, children }) => (
-  <div className="space-y-1.5">
-    <label className="block text-sm font-medium text-ink-secondary">{label}</label>
-    {children}
-  </div>
-);
-
-const Input = ({ icon: Icon, ...props }) => (
-  <div className="relative">
-    {Icon && <Icon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-disabled" strokeWidth={1.75} />}
-    <input
-      {...props}
-      className={`w-full ${Icon ? 'pl-10' : 'pl-4'} pr-4 py-2.5 bg-white border border-surface-3 rounded-xl text-sm text-ink-primary placeholder:text-ink-disabled focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition`}
-    />
-  </div>
-);
-
-const Select = ({ children, ...props }) => (
-  <select
-    {...props}
-    className="w-full px-4 py-2.5 bg-white border border-surface-3 rounded-xl text-sm text-ink-primary focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition"
-  >
-    {children}
-  </select>
-);
+import { LogiTrackLogo } from '../components/Brand/LogiTrackLogo';
+import { KYCCaptureModal } from '../components/KYC/KYCCaptureModal';
+import {
+  Truck,
+  User,
+  Mail,
+  Lock,
+  Phone,
+  ArrowRight,
+  ShieldCheck,
+  Camera,
+  FileText,
+  CheckCircle2,
+  RefreshCw,
+  AlertCircle
+} from 'lucide-react';
 
 export const RegisterPage = () => {
   const [formData, setFormData] = useState({
-    full_name: '', email: '', password: '',
-    role: 'CLIENT', phone: '',
-    vehicle_type: 'MOTORCYCLE', license_plate: ''
+    full_name: '',
+    email: '',
+    password: '',
+    role: 'CLIENT',
+    phone: '',
+    vehicle_type: 'MOTORCYCLE',
+    license_plate: ''
   });
+
+  const [kycData, setKycData] = useState({
+    selfie: null,
+    docFront: null,
+    docBack: null
+  });
+
+  const [modalConfig, setModalConfig] = useState({
+    isOpen: false,
+    mode: 'SELFIE'
+  });
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { register } = useAuth();
@@ -42,15 +47,42 @@ export const RegisterPage = () => {
 
   const set = (key, val) => setFormData(prev => ({ ...prev, [key]: val }));
 
+  const openKycModal = (mode) => {
+    setModalConfig({ isOpen: true, mode });
+  };
+
+  const handleKycCaptured = (dataUrl) => {
+    if (modalConfig.mode === 'SELFIE') {
+      setKycData(prev => ({ ...prev, selfie: dataUrl }));
+    } else if (modalConfig.mode === 'DOCUMENT_FRONT') {
+      setKycData(prev => ({ ...prev, docFront: dataUrl }));
+    } else if (modalConfig.mode === 'DOCUMENT_BACK') {
+      setKycData(prev => ({ ...prev, docBack: dataUrl }));
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (formData.role === 'DRIVER' && (!kycData.selfie || !kycData.docFront)) {
+      setError('Atención: Los repartidores deben completar la selfie en vivo y la captura de cédula de identidad para verificación pericial.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const user = await register(formData);
-      if (user.role === 'ADMIN')  navigate('/admin');
+      const payload = {
+        ...formData,
+        kyc_selfie: kycData.selfie,
+        kyc_document_front: kycData.docFront,
+        kyc_document_back: kycData.docBack
+      };
+
+      const user = await register(payload);
+      if (user.role === 'ADMIN') navigate('/admin');
       else if (user.role === 'DRIVER') navigate('/driver');
-      else navigate('/track/TRK-2026-001');
+      else navigate('/store');
     } catch (err) {
       setError(err.message || 'Error durante el registro.');
     } finally {
@@ -59,91 +91,275 @@ export const RegisterPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-surface-1 flex items-center justify-center p-6">
-      <div className="w-full max-w-md">
-
-        {/* Header */}
-        <div className="flex items-center gap-2.5 mb-8">
-          <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center">
-            <Truck className="w-4 h-4 text-white" strokeWidth={2} />
-          </div>
-          <span className="font-semibold text-ink-primary tracking-tight">LogiTrack</span>
+    <div className="min-h-screen bg-slate-100/80 flex flex-col justify-center py-10 sm:px-6 lg:px-8">
+      <div className="sm:mx-auto sm:w-full sm:max-w-xl text-center">
+        <div className="inline-block">
+          <LogiTrackLogo size="lg" variant="full" />
         </div>
+        <h2 className="mt-4 text-2xl font-bold text-slate-900 tracking-tight">
+          Registro en Plataforma Logística
+        </h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Alta de usuarios con verificación biométrica KYC y control vehicular
+        </p>
+      </div>
 
-        <div className="bg-white border border-surface-3 rounded-2xl shadow-card p-7 space-y-5">
-          <div>
-            <h1 className="text-xl font-bold text-ink-primary tracking-tight">Crear cuenta</h1>
-            <p className="text-sm text-ink-tertiary mt-1">Completa los datos para registrarte en la plataforma.</p>
-          </div>
+      <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-xl px-4">
+        <div className="bg-white py-8 px-6 sm:px-8 border border-slate-200/90 rounded-3xl shadow-sm space-y-6">
 
           {error && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
-              {error}
+            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+              <span>{error}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <Field label="Nombre completo *">
-              <Input icon={User} type="text" required placeholder="Ej. Roberto Sánchez" value={formData.full_name} onChange={e => set('full_name', e.target.value)} />
-            </Field>
+          <form onSubmit={handleSubmit} className="space-y-5">
+            
+            {/* Sección 1: Datos de Acceso */}
+            <div className="space-y-4">
+              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                1. Credenciales y Perfil
+              </h3>
 
-            <Field label="Correo electrónico *">
-              <Input icon={Mail} type="email" required placeholder="correo@empresa.com" value={formData.email} onChange={e => set('email', e.target.value)} />
-            </Field>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Nombre Completo *
+                </label>
+                <div className="relative">
+                  <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ej. Roberto Sánchez"
+                    value={formData.full_name}
+                    onChange={e => set('full_name', e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                  />
+                </div>
+              </div>
 
-            <Field label="Contraseña *">
-              <Input icon={Lock} type="password" required placeholder="Mínimo 6 caracteres" value={formData.password} onChange={e => set('password', e.target.value)} />
-            </Field>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Correo Electrónico *
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="email"
+                    required
+                    placeholder="usuario@logitrack.com"
+                    value={formData.email}
+                    onChange={e => set('email', e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                  />
+                </div>
+              </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Rol *">
-                <Select value={formData.role} onChange={e => set('role', e.target.value)}>
-                  <option value="CLIENT">Cliente</option>
-                  <option value="DRIVER">Repartidor</option>
-                  <option value="ADMIN">Administrador</option>
-                </Select>
-              </Field>
-              <Field label="Teléfono">
-                <Input icon={Phone} type="text" placeholder="+57 300..." value={formData.phone} onChange={e => set('phone', e.target.value)} />
-              </Field>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Contraseña *
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type="password"
+                      required
+                      placeholder="Mínimo 6 caracteres"
+                      value={formData.password}
+                      onChange={e => set('password', e.target.value)}
+                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Teléfono Móvil
+                  </label>
+                  <div className="relative">
+                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="+58 412 0000000"
+                      value={formData.phone}
+                      onChange={e => set('phone', e.target.value)}
+                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Rol en el Sistema *
+                </label>
+                <select
+                  value={formData.role}
+                  onChange={e => set('role', e.target.value)}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                >
+                  <option value="CLIENT">Cliente (Comprador & Destinatario)</option>
+                  <option value="DRIVER">Repartidor (Conductor de Flota)</option>
+                </select>
+              </div>
             </div>
 
+            {/* Sección Vehículo para Conductor */}
             {formData.role === 'DRIVER' && (
-              <div className="p-4 bg-surface-1 border border-surface-3 rounded-xl space-y-3">
-                <p className="text-xs font-semibold text-ink-secondary">Datos del vehículo</p>
+              <div className="p-4 bg-blue-50/60 border border-blue-100 rounded-2xl space-y-3 animate-in fade-in">
+                <div className="flex items-center gap-2 text-blue-700 font-bold text-xs uppercase tracking-wider">
+                  <Truck className="w-4 h-4" />
+                  <span>Datos Operativos de la Unidad</span>
+                </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Tipo">
-                    <Select value={formData.vehicle_type} onChange={e => set('vehicle_type', e.target.value)}>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      Tipo de Vehículo
+                    </label>
+                    <select
+                      value={formData.vehicle_type}
+                      onChange={e => set('vehicle_type', e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-blue-500/20"
+                    >
                       <option value="MOTORCYCLE">Motocicleta</option>
                       <option value="VAN">Furgoneta</option>
-                      <option value="BICYCLE">Bicicleta</option>
                       <option value="CAR">Automóvil</option>
-                    </Select>
-                  </Field>
-                  <Field label="Placa">
-                    <Input type="text" placeholder="ABC-123" value={formData.license_plate} onChange={e => set('license_plate', e.target.value)} />
-                  </Field>
+                      <option value="BICYCLE">Bicicleta</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      Placa / Matrícula
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="ABC-123"
+                      value={formData.license_plate}
+                      onChange={e => set('license_plate', e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-blue-500/20"
+                    />
+                  </div>
                 </div>
               </div>
             )}
 
+            {/* Sección 2: Módulo KYC Biométrico y Cédula */}
+            <div className="space-y-3 pt-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                  <span>2. Validación de Identidad KYC</span>
+                </h3>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${formData.role === 'DRIVER' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>
+                  {formData.role === 'DRIVER' ? 'Requerido para Flota' : 'Opcional para Cliente'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Selfie Card */}
+                <div className="p-4 border border-slate-200 rounded-2xl bg-slate-50/70 flex flex-col justify-between space-y-3">
+                  <div>
+                    <span className="text-xs font-bold text-slate-800 block">Reconocimiento Facial</span>
+                    <p className="text-[11px] text-slate-500 mt-0.5">Selfie en vivo desde tu cámara web con marco guía.</p>
+                  </div>
+
+                  {kycData.selfie ? (
+                    <div className="space-y-2">
+                      <div className="relative h-28 rounded-xl overflow-hidden border border-emerald-300 bg-slate-900">
+                        <img src={kycData.selfie} alt="Selfie" className="w-full h-full object-cover" />
+                        <div className="absolute bottom-1.5 left-1.5 bg-emerald-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Rostro Registrado</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openKycModal('SELFIE')}
+                        className="w-full py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Volver a Tomar</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openKycModal('SELFIE')}
+                      className="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition shadow-xs"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>Iniciar Cámara Facial</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Document Card */}
+                <div className="p-4 border border-slate-200 rounded-2xl bg-slate-50/70 flex flex-col justify-between space-y-3">
+                  <div>
+                    <span className="text-xs font-bold text-slate-800 block">Cédula de Identidad</span>
+                    <p className="text-[11px] text-slate-500 mt-0.5">Captura frontal legible con tu foto y número visibles.</p>
+                  </div>
+
+                  {kycData.docFront ? (
+                    <div className="space-y-2">
+                      <div className="relative h-28 rounded-xl overflow-hidden border border-emerald-300 bg-slate-900">
+                        <img src={kycData.docFront} alt="Cédula Frontal" className="w-full h-full object-cover" />
+                        <div className="absolute bottom-1.5 left-1.5 bg-emerald-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Documento Listo</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openKycModal('DOCUMENT_FRONT')}
+                        className="w-full py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Reemplazar Cédula</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openKycModal('DOCUMENT_FRONT')}
+                      className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition shadow-xs"
+                    >
+                      <FileText className="w-4 h-4" />
+                      <span>Escanear / Subir Cédula</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 py-2.5 bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl transition-colors shadow-sm"
+              className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm rounded-xl transition shadow-sm flex items-center justify-center gap-2"
             >
-              <span>{loading ? 'Registrando...' : 'Crear cuenta'}</span>
-              {!loading && <ArrowRight className="w-4 h-4" strokeWidth={2} />}
+              <span>{loading ? 'Creando cuenta...' : 'Completar Registro'}</span>
+              {!loading && <ArrowRight className="w-4 h-4" />}
             </button>
           </form>
 
-          <p className="text-center text-xs text-ink-tertiary">
-            ¿Ya tienes cuenta?{' '}
-            <Link to="/login" className="font-semibold text-brand-600 hover:underline">Iniciar sesión</Link>
+          <p className="text-center text-xs text-slate-500">
+            ¿Ya tienes cuenta creada?{' '}
+            <Link to="/login" className="text-blue-600 hover:text-blue-700 font-bold">
+              Iniciar Sesión
+            </Link>
           </p>
         </div>
-
       </div>
+
+      {/* Modal de Captura WebRTC */}
+      <KYCCaptureModal
+        isOpen={modalConfig.isOpen}
+        mode={modalConfig.mode}
+        onClose={() => setModalConfig(prev => ({ ...prev, isOpen: false }))}
+        onCapture={handleKycCaptured}
+      />
     </div>
   );
 };

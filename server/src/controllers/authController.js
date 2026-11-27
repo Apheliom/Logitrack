@@ -4,7 +4,18 @@ const db = require('../config/db');
 
 const register = async (req, res) => {
   try {
-    const { email, password, full_name, role = 'CLIENT', phone, vehicle_type = 'MOTORCYCLE', license_plate } = req.body;
+    const {
+      email,
+      password,
+      full_name,
+      role = 'CLIENT',
+      phone,
+      vehicle_type = 'MOTORCYCLE',
+      license_plate,
+      kyc_document_front,
+      kyc_document_back,
+      kyc_selfie
+    } = req.body;
 
     if (!email || !password || !full_name) {
       return res.status(400).json({
@@ -13,8 +24,17 @@ const register = async (req, res) => {
       });
     }
 
-    const validRoles = ['ADMIN', 'DRIVER', 'CLIENT'];
-    const assignedRole = validRoles.includes(role.toUpperCase()) ? role.toUpperCase() : 'CLIENT';
+    const requestedRole = (role || 'CLIENT').toUpperCase();
+    if (requestedRole === 'ADMIN') {
+      return res.status(403).json({
+        success: false,
+        message: 'Acceso restringido: No está permitido el autoregistro de cuentas de Administrador. Las cuentas administrativas son provistas exclusivamente por Despacho Central.'
+      });
+    }
+
+    const validRoles = ['DRIVER', 'CLIENT'];
+    const assignedRole = validRoles.includes(requestedRole) ? requestedRole : 'CLIENT';
+    const kycStatus = (kyc_document_front && kyc_selfie) ? 'PENDING' : 'UNVERIFIED';
 
     // Verificar si el usuario ya existe
     const existingUser = await db.query('SELECT id FROM users WHERE email = $1', [email.toLowerCase().trim()]);
@@ -35,10 +55,20 @@ const register = async (req, res) => {
       await client.query('BEGIN');
 
       const userInsert = await client.query(
-        `INSERT INTO users (email, password_hash, full_name, role, phone)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, email, full_name, role, phone, created_at`,
-        [email.toLowerCase().trim(), passwordHash, full_name.trim(), assignedRole, phone || null]
+        `INSERT INTO users (email, password_hash, full_name, role, phone, kyc_status, kyc_document_front, kyc_document_back, kyc_selfie, kyc_submitted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CASE WHEN $6 = 'PENDING' THEN NOW() ELSE NULL END)
+         RETURNING id, email, full_name, role, phone, kyc_status, created_at`,
+        [
+          email.toLowerCase().trim(),
+          passwordHash,
+          full_name.trim(),
+          assignedRole,
+          phone || null,
+          kycStatus,
+          kyc_document_front || null,
+          kyc_document_back || null,
+          kyc_selfie || null
+        ]
       );
 
       const newUser = userInsert.rows[0];
@@ -46,9 +76,28 @@ const register = async (req, res) => {
       // Si el rol es DRIVER, registrar automáticamente en la tabla drivers
       if (assignedRole === 'DRIVER') {
         await client.query(
-          `INSERT INTO drivers (user_id, vehicle_type, license_plate, current_lat, current_lng, is_available, status)
-           VALUES ($1, $2, $3, $4, $5, true, 'IDLE')`,
-          [newUser.id, vehicle_type, license_plate || 'SIN-PLACA', 10.0305, -69.2635]
+          `INSERT INTO drivers (user_id, vehicle_type, license_plate, current_lat, current_lng, is_available, status, kyc_status, kyc_document_front, kyc_document_back, kyc_selfie, kyc_submitted_at)
+           VALUES ($1, $2, $3, $4, $5, true, 'IDLE', $6, $7, $8, $9, CASE WHEN $6 = 'PENDING' THEN NOW() ELSE NULL END)`,
+          [
+            newUser.id,
+            vehicle_type,
+            license_plate || 'SIN-PLACA',
+            10.0305,
+            -69.2635,
+            kycStatus,
+            kyc_document_front || null,
+            kyc_document_back || null,
+            kyc_selfie || null
+          ]
+        );
+      }
+
+      // Notificación automática al administrador si se adjuntó KYC
+      if (kycStatus === 'PENDING') {
+        await client.query(
+          `INSERT INTO system_notifications (role_target, title, message, type, reference_id)
+           VALUES ('ADMIN', 'Nuevo Expediente KYC en Registro', $1, 'INFO', $2)`,
+          [`El usuario ${newUser.full_name} (${assignedRole}) ha suministrado cédula y selfie facial para validación biométrica.`, newUser.id]
         );
       }
 
@@ -101,7 +150,9 @@ const login = async (req, res) => {
 
     const result = await db.query(
       `SELECT u.id, u.email, u.password_hash, u.full_name, u.role, u.phone, u.is_active,
-              d.id AS driver_id, d.vehicle_type, d.license_plate, d.status AS driver_status
+              u.kyc_status, u.kyc_notes,
+              d.id AS driver_id, d.vehicle_type, d.license_plate, d.status AS driver_status,
+              d.kyc_status AS driver_kyc_status
        FROM users u
        LEFT JOIN drivers d ON d.user_id = u.id
        WHERE u.email = $1`,
@@ -164,6 +215,8 @@ const login = async (req, res) => {
         full_name: user.full_name,
         role: user.role,
         phone: user.phone,
+        kyc_status: user.driver_kyc_status || user.kyc_status || 'UNVERIFIED',
+        kyc_notes: user.kyc_notes,
         driver_id: user.driver_id,
         vehicle_type: user.vehicle_type,
         license_plate: user.license_plate,
@@ -212,8 +265,59 @@ const getMe = async (req, res) => {
   }
 };
 
+const submitKYC = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { kyc_document_front, kyc_document_back, kyc_selfie } = req.body;
+
+    if (!kyc_document_front || !kyc_selfie) {
+      return res.status(400).json({
+        success: false,
+        message: 'Se requiere tanto la fotografía de la cédula como la selfie facial en vivo.'
+      });
+    }
+
+    await db.query(
+      `UPDATE users
+       SET kyc_document_front = $1, kyc_document_back = $2, kyc_selfie = $3,
+           kyc_status = 'PENDING', kyc_submitted_at = NOW(), kyc_notes = NULL
+       WHERE id = $4`,
+      [kyc_document_front, kyc_document_back || null, kyc_selfie, userId]
+    );
+
+    await db.query(
+      `UPDATE drivers
+       SET kyc_document_front = $1, kyc_document_back = $2, kyc_selfie = $3,
+           kyc_status = 'PENDING', kyc_submitted_at = NOW(), kyc_notes = NULL
+       WHERE user_id = $4`,
+      [kyc_document_front, kyc_document_back || null, kyc_selfie, userId]
+    );
+
+    // Notificar al despacho central
+    await db.query(
+      `INSERT INTO system_notifications (role_target, title, message, type, reference_id)
+       VALUES ('ADMIN', 'Expediente KYC Actualizado', $1, 'INFO', $2)`,
+      [`El usuario ${req.user.full_name} (${req.user.role}) ha reenviado su expediente biométrico para verificación.`, userId]
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: 'Expediente KYC remitido con éxito. Se encuentra en proceso de revisión.',
+      kyc_status: 'PENDING'
+    });
+  } catch (err) {
+    console.error('[AuthController.submitKYC Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al enviar expediente KYC.',
+      error: err.message
+    });
+  }
+};
+
 module.exports = {
   register,
   login,
-  getMe
+  getMe,
+  submitKYC
 };
