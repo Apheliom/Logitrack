@@ -454,59 +454,33 @@ export const DriverView = () => {
     await emitSimPing(queue[0]);
 
     let stepIdx = 1;
-    let detourExecuted = false;
+    let detourInjected = false;
+    let detourRecalculated = false;
     const detourTriggerIdx = Math.max(3, Math.floor(queue.length * 0.35));
 
     const runNextStep = async () => {
       if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
 
-      // Inyectar desvío intencional fuera de ruta y disparar recálculo de la ruta más rápida
-      if (simulateDetour && !detourExecuted && stepIdx >= detourTriggerIdx && stepIdx < queue.length - 2) {
-        detourExecuted = true;
+      // Al alcanzar el punto de desvío sobre la ruta, insertar giro gradual por calle lateral (sin teletransportación)
+      if (simulateDetour && !detourInjected && stepIdx >= detourTriggerIdx && stepIdx < queue.length - 2) {
+        detourInjected = true;
         const currentWp = queue[stepIdx - 1] || queue[0];
-        // Calcular vector perpendicular (~320 metros fuera de la ruta original)
         const dLat = dest.lat - currentWp.lat;
         const dLng = dest.lng - currentWp.lng;
         const norm = Math.sqrt(dLat * dLat + dLng * dLng) || 0.001;
-        const perpLat = (-dLng / norm) * 0.0031;
-        const perpLng = (dLat / norm) * 0.0031;
-        const offRoutePoint = {
+        const perpLat = (-dLng / norm) * 0.0024; // ~250m hacia calle lateral
+        const perpLng = (dLat / norm) * 0.0024;
+        const offTarget = {
           lat: Number((currentWp.lat + perpLat).toFixed(6)),
           lng: Number((currentWp.lng + perpLng).toFixed(6))
         };
 
-        await emitSimPing(offRoutePoint);
-        const offMeters = getMinDistanceToRouteMeters(offRoutePoint, initialRoadPath);
+        const detourStreet = await fetchStreetRoutePoints([currentWp, offTarget]);
+        if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
 
-        if (offMeters > 80) {
-          setDetourBanner({ status: 'recalculating', distanceOffMeters: offMeters });
-          setStatusMessage(`Desvío detectado (${offMeters}m fuera de la ruta). Recalculando la vía más rápida al destino...`);
-
-          // Pausa breve visible para mostrar el desvío antes de recalcular
-          await new Promise((r) => setTimeout(r, 950));
-          if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
-
-          const fastest = await fetchFastestStreetRoute(offRoutePoint, dest);
-          if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
-
-          const newRoadPath = fastest.points.length > 1 ? fastest.points : [offRoutePoint, dest];
-          setSimRoutePath(newRoadPath);
-          sendDriverRoute({
-            driver_id: driverId,
-            order_id: resolvedOrder.id,
-            tracking_number: resolvedOrder.tracking_number,
-            route_path: newRoadPath
-          });
-
-          setDetourBanner({
-            status: 'recalculated',
-            distanceOffMeters: offMeters,
-            durationSec: fastest.durationSec,
-            distanceMeters: fastest.distanceMeters
-          });
-          setStatusMessage(`Nueva ruta más rápida calculada (${(fastest.distanceMeters / 1000).toFixed(2)} km). Continuando hacia ${resolvedOrder.tracking_number}.`);
-
-          queue = samplePathPoints(newRoadPath, offRoutePoint, dest, 15).slice(1);
+        const detourSteps = samplePathPoints(detourStreet, currentWp, offTarget, 4).slice(1);
+        if (detourSteps.length > 0) {
+          queue = [...detourSteps];
           stepIdx = 0;
         }
       }
@@ -523,6 +497,42 @@ export const DriverView = () => {
       await emitSimPing(wp);
       stepIdx += 1;
 
+      // Detectar de forma natural cuando la unidad supera los 80m fuera de la ruta original y recalcular la más rápida
+      if (simulateDetour && detourInjected && !detourRecalculated) {
+        const offMeters = getMinDistanceToRouteMeters(wp, initialRoadPath);
+        if (offMeters > 80) {
+          detourRecalculated = true;
+          setDetourBanner({ status: 'recalculating', distanceOffMeters: offMeters });
+          setStatusMessage(`Desvío detectado (${offMeters}m fuera de la ruta). Calculando la próxima vía más rápida...`);
+
+          await new Promise((r) => setTimeout(r, 850));
+          if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
+
+          const fastest = await fetchFastestStreetRoute(wp, dest);
+          if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
+
+          const newRoadPath = fastest.points.length > 1 ? fastest.points : [wp, dest];
+          setSimRoutePath(newRoadPath);
+          sendDriverRoute({
+            driver_id: driverId,
+            order_id: resolvedOrder.id,
+            tracking_number: resolvedOrder.tracking_number,
+            route_path: newRoadPath
+          });
+
+          setDetourBanner({
+            status: 'recalculated',
+            distanceOffMeters: offMeters,
+            durationSec: fastest.durationSec,
+            distanceMeters: fastest.distanceMeters
+          });
+          setStatusMessage(`Nueva ruta más rápida calculada (${(fastest.distanceMeters / 1000).toFixed(2)} km). Continuando hacia ${resolvedOrder.tracking_number}.`);
+
+          queue = samplePathPoints(newRoadPath, wp, dest, 15).slice(1);
+          stepIdx = 0;
+        }
+      }
+
       if (stepIdx >= queue.length) {
         setSimRunning(false);
         setSimCompleted(true);
@@ -530,10 +540,10 @@ export const DriverView = () => {
         return;
       }
 
-      simTimerRef.current = setTimeout(runNextStep, 1050);
+      simTimerRef.current = setTimeout(runNextStep, 1000);
     };
 
-    simTimerRef.current = setTimeout(runNextStep, 1050);
+    simTimerRef.current = setTimeout(runNextStep, 1000);
   };
 
   const restartSimulation = (explicitOrder = null) => {
