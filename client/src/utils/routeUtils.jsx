@@ -160,30 +160,108 @@ export const fetchNearestRoadPoint = async (point, { timeoutMs = 2500 } = {}) =>
   return pt;
 };
 
-// Genera un giro gradual sobre calle lateral real conectada al cruce actual (sin saltos entre manzanas)
-export const fetchSideStreetDetour = async (currentPoint, headingDest) => {
-  const cur = normalizePoint(currentPoint);
-  const dst = normalizePoint(headingDest);
-  if (!cur || !dst) return [];
-
-  const dLat = dst.lat - cur.lat;
-  const dLng = dst.lng - cur.lng;
-  const norm = Math.sqrt(dLat * dLat + dLng * dLng) || 0.001;
-  // Vector diagonal (avance + giro lateral ~150m) hacia la primera calle transversal
-  const fwdLat = dLat / norm;
-  const fwdLng = dLng / norm;
-  const perpLat = -dLng / norm;
-  const perpLng = dLat / norm;
-
-  const candidate = {
-    lat: Number((cur.lat + (fwdLat * 0.4 + perpLat * 0.9) * 0.0015).toFixed(6)),
-    lng: Number((cur.lng + (fwdLng * 0.4 + perpLng * 0.9) * 0.0015).toFixed(6))
+// Proyecta un punto a `meters` metros en dirección `bearingDeg` (0=Norte, 90=Este)
+const projectPointByBearing = (origin, bearingDeg, meters) => {
+  const rad = (bearingDeg * Math.PI) / 180;
+  const latRad = (origin.lat * Math.PI) / 180;
+  const dLat = (meters * Math.cos(rad)) / 111320;
+  const dLng = (meters * Math.sin(rad)) / (111320 * Math.cos(latRad));
+  return {
+    lat: Number((origin.lat + dLat).toFixed(6)),
+    lng: Number((origin.lng + dLng).toFixed(6))
   };
+};
 
-  const snappedCorner = await fetchNearestRoadPoint(candidate);
-  const detourRoad = await fetchStreetRoutePoints([cur, snappedCorner], { timeoutMs: 3000 });
-  const steps = densifyPathByMeters(detourRoad.length > 1 ? detourRoad : [cur, snappedCorner], 40, 8);
-  return steps.slice(1);
+/**
+ * Obtiene la ruta principal (WAREHOUSE -> Destino) junto con un giro real en una intersección
+ * existente del camino (usando OSRM steps/intersections con dirección legal de entrada),
+ * garantizando que el desvío nunca retroceda ni salte varias manzanas.
+ */
+export const fetchRouteWithDetourPlan = async (origin, dest, { timeoutMs = 4000 } = {}) => {
+  const o = normalizePoint(origin);
+  const d = normalizePoint(dest);
+  if (!o || !d) return { mainPath: [], cornerPt: null, detourSteps: [] };
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const url = `https://router.project-osrm.org/route/v1/driving/${o.lng},${o.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+
+    if (res.ok) {
+      const data = await res.json();
+      const routes = Array.isArray(data?.routes) ? data.routes : [];
+      const primary = routes[0];
+      const coords = primary?.geometry?.coordinates;
+      if (Array.isArray(coords) && coords.length >= 2) {
+        const mainPath = coords.map(([lng, lat]) => ({
+          lat: Number(Number(lat).toFixed(6)),
+          lng: Number(Number(lng).toFixed(6))
+        }));
+        mainPath[0] = { ...o };
+        mainPath[mainPath.length - 1] = { ...d };
+
+        // Buscar una intersección real en el tramo medio (20% - 65%) con una calle transversal legal
+        const steps = primary?.legs?.[0]?.steps || [];
+        const allInters = [];
+        for (const st of steps) {
+          if (Array.isArray(st.intersections)) {
+            for (const inter of st.intersections) {
+              allInters.push(inter);
+            }
+          }
+        }
+
+        const startIdx = Math.max(1, Math.floor(allInters.length * 0.22));
+        const endIdx = Math.min(allInters.length - 1, Math.floor(allInters.length * 0.65));
+
+        for (let idx = startIdx; idx <= endIdx; idx++) {
+          const inter = allInters[idx];
+          if (!inter?.location || !Array.isArray(inter.bearings) || !Array.isArray(inter.entry)) continue;
+
+          // Encontrar un rumbo legal distinto al de salida (out) y al de llegada (in)
+          const altIndex = inter.bearings.findIndex(
+            (_, bIdx) => inter.entry[bIdx] === true && bIdx !== inter.out && bIdx !== inter.in
+          );
+          if (altIndex === -1) continue;
+
+          const cornerPt = {
+            lat: Number(Number(inter.location[1]).toFixed(6)),
+            lng: Number(Number(inter.location[0]).toFixed(6))
+          };
+          const altBearing = inter.bearings[altIndex];
+          const offCand = projectPointByBearing(cornerPt, altBearing, 115);
+
+          // Verificar que OSRM conduzca directo por esa calle transversal sin rodear manzanas (<= 220m)
+          const check = await fetchFastestStreetRoute(cornerPt, offCand, { timeoutMs: 2200 });
+          if (check.points.length >= 2 && check.distanceMeters >= 60 && check.distanceMeters <= 220) {
+            const detourSteps = densifyPathByMeters(check.points, 35, 6).slice(1);
+            if (detourSteps.length > 0) {
+              return { mainPath, cornerPt, detourSteps };
+            }
+          }
+        }
+
+        // Respaldo controlado sin salto largo: girar ~110m en 3 pasos cortos desde un punto medio real
+        const midPt = mainPath[Math.floor(mainPath.length * 0.38)];
+        const nextPt = mainPath[Math.min(mainPath.length - 1, Math.floor(mainPath.length * 0.38) + 1)] || d;
+        const dx = nextPt.lng - midPt.lng;
+        const dy = nextPt.lat - midPt.lat;
+        const angleRad = Math.atan2(dx, dy);
+        const perpDeg = ((angleRad * 180) / Math.PI) + 90;
+        const shortTurnEnd = projectPointByBearing(midPt, perpDeg, 110);
+        const detourSteps = buildLinearWaypoints(midPt, shortTurnEnd, 3).slice(1);
+        return { mainPath, cornerPt: midPt, detourSteps };
+      }
+    }
+  } catch (_) {}
+
+  const fallbackPath = buildLinearWaypoints(o, d, 18);
+  const midPt = fallbackPath[Math.floor(fallbackPath.length * 0.35)];
+  const shortTurnEnd = projectPointByBearing(midPt, 90, 110);
+  const detourSteps = buildLinearWaypoints(midPt, shortTurnEnd, 3).slice(1);
+  return { mainPath: fallbackPath, cornerPt: midPt, detourSteps };
 };
 
 export const buildLinearWaypoints = (origin, dest, stepsCount = 18) => {

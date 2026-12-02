@@ -11,8 +11,9 @@ import {
   WAREHOUSE,
   fetchStreetRoutePoints,
   fetchFastestStreetRoute,
-  fetchSideStreetDetour,
+  fetchRouteWithDetourPlan,
   densifyPathByMeters,
+  calculateDistanceMeters,
   getMinDistanceToRouteMeters,
   useUnifiedRoute,
   UnifiedRouteLayer
@@ -428,11 +429,37 @@ export const DriverView = () => {
     simOriginRef.current = { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng };
 
     const dest = { lat: Number(resolvedOrder.dest_lat), lng: Number(resolvedOrder.dest_lng) };
-    const streetPoints = await fetchStreetRoutePoints([WAREHOUSE, dest]);
-    if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
 
-    const initialRoadPath = streetPoints.length > 2 ? streetPoints : densifyPathByMeters([WAREHOUSE, dest], 55, 32);
+    let initialRoadPath = [];
+    let detourPlan = { cornerPt: null, detourSteps: [] };
+
+    if (simulateDetour) {
+      const plan = await fetchRouteWithDetourPlan(WAREHOUSE, dest);
+      if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
+      initialRoadPath = plan.mainPath.length > 2 ? plan.mainPath : densifyPathByMeters([WAREHOUSE, dest], 55, 32);
+      detourPlan = { cornerPt: plan.cornerPt, detourSteps: plan.detourSteps };
+    } else {
+      const streetPoints = await fetchStreetRoutePoints([WAREHOUSE, dest]);
+      if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
+      initialRoadPath = streetPoints.length > 2 ? streetPoints : densifyPathByMeters([WAREHOUSE, dest], 55, 32);
+    }
+
     let queue = densifyPathByMeters(initialRoadPath, 55, 36);
+
+    // Si es simulación de desvío, cortar la cola inicial exactamente en la esquina real de cruce
+    let cornerStepIndex = Math.max(3, Math.floor(queue.length * 0.35));
+    if (simulateDetour && detourPlan.cornerPt && queue.length > 4) {
+      let bestIdx = cornerStepIndex;
+      let bestDist = Infinity;
+      for (let i = 1; i < queue.length - 2; i++) {
+        const d = calculateDistanceMeters(queue[i], detourPlan.cornerPt);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      cornerStepIndex = bestIdx;
+    }
 
     setSimPreparing(false);
     setSimRoutePath(initialRoadPath);
@@ -447,7 +474,7 @@ export const DriverView = () => {
     setSimCompleted(false);
     setStatusMessage(
       simulateDetour
-        ? `Simulación de desvío iniciada hacia ${resolvedOrder.tracking_number} — El vehículo girará en la próxima intersección para demostrar recálculo.`
+        ? `Simulación de desvío iniciada hacia ${resolvedOrder.tracking_number} — Girará en el cruce indicado para demostrar recálculo.`
         : `Simulando ruta desde Almacén Central hacia ${resolvedOrder.tracking_number} (${resolvedOrder.client_name}).`
     );
 
@@ -457,20 +484,15 @@ export const DriverView = () => {
     let stepIdx = 1;
     let detourInjected = false;
     let detourRecalculated = false;
-    const detourTriggerIdx = Math.max(3, Math.floor(queue.length * 0.35));
 
     const runNextStep = async () => {
       if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
 
-      // Al alcanzar el punto de desvío sobre la ruta, girar suavemente por calle lateral real (OSRM nearest)
-      if (simulateDetour && !detourInjected && stepIdx >= detourTriggerIdx && stepIdx < queue.length - 2) {
+      // Al llegar a la esquina real elegida sobre la ruta, doblar paso a paso por la calle transversal
+      if (simulateDetour && !detourInjected && stepIdx > cornerStepIndex) {
         detourInjected = true;
-        const currentWp = queue[stepIdx - 1] || queue[0];
-        const detourSteps = await fetchSideStreetDetour(currentWp, dest);
-        if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
-
-        if (detourSteps.length > 0) {
-          queue = [...detourSteps];
+        if (detourPlan.detourSteps.length > 0) {
+          queue = [...detourPlan.detourSteps];
           stepIdx = 0;
         }
       }
