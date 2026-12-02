@@ -7,6 +7,13 @@ import { SignaturePadModal } from '../components/Orders/SignaturePadModal';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import {
+  WAREHOUSE,
+  fetchStreetRoutePoints,
+  samplePathPoints,
+  useUnifiedRoute,
+  UnifiedRouteLayer
+} from '../utils/routeUtils';
+import {
   Navigation,
   Package,
   MapPin,
@@ -34,9 +41,6 @@ import {
   Wifi,
   X
 } from 'lucide-react';
-
-// Almacén Central de Despacho — Cabudare Centro, Estado Lara
-const WAREHOUSE = { lat: 10.0305, lng: -69.2635, label: 'Almacén Central LogiTrack — Cabudare Centro' };
 
 const warehouseIcon = L.divIcon({
   className: 'custom-warehouse-icon',
@@ -140,7 +144,7 @@ const getDistanceInMeters = (lat1, lon1, lat2, lon2) => {
 
 export const DriverView = () => {
   const { user } = useAuth();
-  const { sendDriverGPS } = useSocket();
+  const { socket, isConnected, sendDriverGPS, sendDriverRoute } = useSocket();
   const [activeTab, setActiveTab] = useState('ASSIGNED'); // 'ASSIGNED' | 'POOL'
   const [assignedOrders, setAssignedOrders] = useState([]);
   const [availableOrders, setAvailableOrders] = useState([]);
@@ -174,7 +178,6 @@ export const DriverView = () => {
   const simOriginRef = useRef({ lat: WAREHOUSE.lat, lng: WAREHOUSE.lng });
   const simTimerRef = useRef(null);
   const simStepRef = useRef(0);
-  const { socket, isConnected } = useSocket();
 
   const driverId = user?.driver_id || 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
@@ -357,61 +360,7 @@ export const DriverView = () => {
     };
   }, [driverId, user]);
 
-  // ─── Simulador Realista: Siempre Almacén Central -> Calles -> Destino exacto del Pedido ───
-  const buildLinearWaypoints = (origin, dest, stepsCount = 18) => {
-    const pts = [];
-    for (let i = 0; i <= stepsCount; i++) {
-      const t = i / stepsCount;
-      pts.push({
-        lat: Number((origin.lat + (dest.lat - origin.lat) * t).toFixed(6)),
-        lng: Number((origin.lng + (dest.lng - origin.lng) * t).toFixed(6))
-      });
-    }
-    return pts;
-  };
-
-  const samplePathPoints = (rawCoords, origin, dest, targetSteps = 22) => {
-    if (!Array.isArray(rawCoords) || rawCoords.length < 2) {
-      return buildLinearWaypoints(origin, dest, 18);
-    }
-    const sampled = [{ lat: Number(origin.lat.toFixed(6)), lng: Number(origin.lng.toFixed(6)) }];
-    const maxIdx = rawCoords.length - 1;
-    for (let i = 1; i < targetSteps; i++) {
-      const idx = Math.round((i / targetSteps) * maxIdx);
-      const pt = rawCoords[idx];
-      sampled.push({ lat: Number(pt.lat.toFixed(6)), lng: Number(pt.lng.toFixed(6)) });
-    }
-    sampled.push({ lat: Number(dest.lat.toFixed(6)), lng: Number(dest.lng.toFixed(6)) });
-    return sampled;
-  };
-
-  const fetchSimWaypoints = async (targetOrder) => {
-    const origin = { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng };
-    const dest = { lat: Number(targetOrder.dest_lat), lng: Number(targetOrder.dest_lng) };
-    simOriginRef.current = origin;
-
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3500);
-      const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`;
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = await res.json();
-        const coords = data?.routes?.[0]?.geometry?.coordinates;
-        if (Array.isArray(coords) && coords.length >= 2) {
-          const path = coords.map(([lng, lat]) => ({ lat: Number(lat), lng: Number(lng) }));
-          return samplePathPoints(path, origin, dest, 22);
-        }
-      }
-    } catch (err) {
-      console.warn('[Simulador OSRM Fallback]', err.message);
-    }
-
-    return buildLinearWaypoints(origin, dest, 18);
-  };
-
+  // ─── Simulador Realista Unificado: Almacén Central -> Calles -> Destino exacto ───
   const emitSimPing = async (wp) => {
     setSimPosition({ lat: wp.lat, lng: wp.lng });
     setCurrentCoords({ lat: wp.lat, lng: wp.lng });
@@ -455,13 +404,26 @@ export const DriverView = () => {
     setSimActiveOrder(resolvedOrder);
     setSimPreparing(true);
     simModeRef.current = true;
+    simOriginRef.current = { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng };
 
-    const waypoints = await fetchSimWaypoints(resolvedOrder);
+    const dest = { lat: Number(resolvedOrder.dest_lat), lng: Number(resolvedOrder.dest_lng) };
+    const streetPoints = await fetchStreetRoutePoints([WAREHOUSE, dest]);
+    const waypoints = samplePathPoints(streetPoints, WAREHOUSE, dest, 22);
+    const syncedRoadPath = streetPoints.length > 2 ? streetPoints : waypoints;
+
     setSimPreparing(false);
 
     if (!simModeRef.current) return; // Por si el usuario canceló mientras consultaba OSRM
 
-    setSimRoutePath(waypoints);
+    setSimRoutePath(syncedRoadPath);
+    // Sincronizar la misma polilínea exacta hacia Admin y Cliente
+    sendDriverRoute({
+      driver_id: driverId,
+      order_id: resolvedOrder.id,
+      tracking_number: resolvedOrder.tracking_number,
+      route_path: syncedRoadPath
+    });
+
     simStepRef.current = 1;
     setSimRunning(true);
     setSimCompleted(false);
@@ -514,6 +476,7 @@ export const DriverView = () => {
     setSimPosition(null);
     setSimRoutePath([]);
     setSimActiveOrder(null);
+    sendDriverRoute({ driver_id: driverId, route_path: [] });
 
     if (lastCoordsRef.current) {
       setCurrentCoords(lastCoordsRef.current);
@@ -663,7 +626,16 @@ export const DriverView = () => {
     }
   }, [socket, driverId]);
 
-  const activeCoords = simPosition || currentCoords || { lat: 10.0305, lng: -69.2635 };
+  const activeCoords = simPosition || currentCoords || { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng };
+  const livePendingWaypoints = assignedOrders
+    .filter(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED')
+    .map(o => ({ lat: Number(o.dest_lat), lng: Number(o.dest_lng) }));
+
+  // Ruta única compartida (simulada desde Almacén o real por calles desde posición actual)
+  const unifiedDriverRoute = useUnifiedRoute(
+    [activeCoords, ...livePendingWaypoints],
+    simRoutePath.length > 1 ? simRoutePath : null
+  );
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8 space-y-6">
@@ -1161,42 +1133,8 @@ export const DriverView = () => {
               />
             )}
 
-            {/* Polilínea de Ruta: Exacta de Simulación (Almacén -> Calles -> Destino) o Ruta Activa Real */}
-            {simRoutePath.length > 1 ? (
-              <>
-                <Polyline
-                  positions={simRoutePath.map(p => [p.lat, p.lng])}
-                  pathOptions={{ color: '#0f172a', weight: 6, opacity: 0.18 }}
-                />
-                <Polyline
-                  positions={simRoutePath.map(p => [p.lat, p.lng])}
-                  pathOptions={{ color: '#2563eb', weight: 4, opacity: 0.92 }}
-                />
-              </>
-            ) : (
-              assignedOrders.filter(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED').length > 0 && (
-                <>
-                  <Polyline
-                    positions={[
-                      [activeCoords.lat, activeCoords.lng],
-                      ...assignedOrders
-                        .filter(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED')
-                        .map(o => [Number(o.dest_lat), Number(o.dest_lng)])
-                    ]}
-                    pathOptions={{ color: '#0f172a', weight: 5, opacity: 0.18 }}
-                  />
-                  <Polyline
-                    positions={[
-                      [activeCoords.lat, activeCoords.lng],
-                      ...assignedOrders
-                        .filter(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED')
-                        .map(o => [Number(o.dest_lat), Number(o.dest_lng)])
-                    ]}
-                    pathOptions={{ color: '#3b82f6', weight: 3, opacity: 0.9, dashArray: '7 5' }}
-                  />
-                </>
-              )
-            )}
+            {/* Polilínea de Ruta Unificada (Simulación Almacén->Destino o Ruta Vial en Vivo) */}
+            <UnifiedRouteLayer positions={unifiedDriverRoute} />
 
             {/* Paradas de entrega */}
             {assignedOrders.filter(o => o.dest_lat && o.dest_lng).map((order, idx) => (

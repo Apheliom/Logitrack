@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useSocket } from '../context/SocketContext';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { LogiTrackLogo } from '../components/Brand/LogiTrackLogo';
+import { useUnifiedRoute, UnifiedRouteLayer } from '../utils/routeUtils';
 import {
   Package,
   Truck,
@@ -107,8 +108,9 @@ export const PublicTrackingPage = () => {
   const [feedbackComment, setFeedbackComment] = useState('');
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [feedbackSuccessMsg, setFeedbackSuccessMsg] = useState('');
+  const [syncedRoutePath, setSyncedRoutePath] = useState(null);
 
-  const { socket, subscribeToOrder, unsubscribeFromOrder, driverLocations } = useSocket();
+  const { socket, subscribeToOrder, unsubscribeFromOrder, driverLocations, driverRoutes } = useSocket();
 
   const fetchTracking = async (code) => {
     if (!code) return;
@@ -157,14 +159,21 @@ export const PublicTrackingPage = () => {
           };
         });
       });
+      socket.on('tracking:driver_route', (routeData) => {
+        if (!routeData) return;
+        if (!routeData.tracking_number || routeData.tracking_number === trackingNumber) {
+          setSyncedRoutePath(Array.isArray(routeData.route_path) && routeData.route_path.length > 1 ? routeData.route_path : null);
+        }
+      });
     }
     return () => {
       if (socket) {
         socket.off('tracking:order_update');
         socket.off('tracking:driver_coords');
+        socket.off('tracking:driver_route');
       }
     };
-  }, [socket]);
+  }, [socket, trackingNumber]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -185,6 +194,24 @@ export const PublicTrackingPage = () => {
     }
     return null;
   })();
+
+  const globalDriverRoute = order?.driver_id ? driverRoutes[order.driver_id] : null;
+  const routeOverride = syncedRoutePath || (
+    globalDriverRoute &&
+    (!globalDriverRoute.tracking_number || globalDriverRoute.tracking_number === order?.tracking_number) &&
+    Array.isArray(globalDriverRoute.route_path) &&
+    globalDriverRoute.route_path.length > 1
+      ? globalDriverRoute.route_path
+      : null
+  );
+
+  // Ruta única unificada compartida con Repartidor y Admin
+  const unifiedClientRoute = useUnifiedRoute(
+    currentDriverCoords && order?.dest_lat && order?.dest_lng
+      ? [currentDriverCoords, { lat: Number(order.dest_lat), lng: Number(order.dest_lng) }]
+      : [],
+    routeOverride
+  );
 
   const handleFeedbackSubmit = async (e) => {
     e.preventDefault();
@@ -475,37 +502,8 @@ export const PublicTrackingPage = () => {
                     driverCoords={currentDriverCoords}
                   />
 
-                  {/* Polilínea de aproximación en tiempo real entre el repartidor y el destino */}
-                  {currentDriverCoords && order.dest_lat && order.dest_lng && (
-                    <>
-                      {/* Sombra de alto contraste */}
-                      <Polyline
-                        positions={[
-                          [currentDriverCoords.lat, currentDriverCoords.lng],
-                          [Number(order.dest_lat), Number(order.dest_lng)]
-                        ]}
-                        pathOptions={{
-                          color: '#0f172a',
-                          weight: 6,
-                          opacity: 0.25,
-                          dashArray: '8, 8'
-                        }}
-                      />
-                      {/* Trazo activo azul vibrante */}
-                      <Polyline
-                        positions={[
-                          [currentDriverCoords.lat, currentDriverCoords.lng],
-                          [Number(order.dest_lat), Number(order.dest_lng)]
-                        ]}
-                        pathOptions={{
-                          color: '#2563eb',
-                          weight: 4,
-                          opacity: 0.9,
-                          dashArray: '6, 6'
-                        }}
-                      />
-                    </>
-                  )}
+                  {/* Polilínea de Ruta Unificada (Misma geometría vial / simulación que Repartidor y Admin) */}
+                  <UnifiedRouteLayer positions={unifiedClientRoute} />
 
                   {/* Destino */}
                   <Marker

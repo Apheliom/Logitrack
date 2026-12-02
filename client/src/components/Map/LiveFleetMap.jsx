@@ -2,6 +2,12 @@ import React, { useMemo, useEffect } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { useSocket } from '../../context/SocketContext';
+import { WAREHOUSE, useUnifiedRoute, UnifiedRouteLayer } from '../../utils/routeUtils';
+
+const DriverUnifiedRouteLayer = ({ points, overrideRoute }) => {
+  const positions = useUnifiedRoute(points, overrideRoute);
+  return <UnifiedRouteLayer positions={positions} />;
+};
 
 // Fix Leaflet marker asset lookup
 delete L.Icon.Default.prototype._getIconUrl;
@@ -149,11 +155,11 @@ export const LiveFleetMap = ({
   drivers = [],
   activeRoute = null,
   disputeTrail = null,
-  center = [10.0305, -69.2635],
+  center = [WAREHOUSE.lat, WAREHOUSE.lng],
   zoom = 13
 }) => {
-  const { driverLocations } = useSocket();
-  const depotCoords = [10.0305, -69.2635];
+  const { driverLocations, driverRoutes } = useSocket();
+  const depotCoords = [WAREHOUSE.lat, WAREHOUSE.lng];
 
   // Coordenadas procesadas para el rastro forense del conductor en disputa
   const trailCoords = useMemo(() => {
@@ -176,48 +182,70 @@ export const LiveFleetMap = ({
       .filter(p => p !== null && !isNaN(p[0]) && !isNaN(p[1]));
   }, [disputeTrail]);
 
-  // Extraer coordenadas de la polilínea (únicamente para órdenes activas en despacho o en tránsito)
-  const routePolyline = useMemo(() => {
-    // Si no hay órdenes en tránsito o asignadas en la vista actual, NO dibujar ruta
-    const activeOrders = orders.filter(o => (o.status === 'IN_TRANSIT' || o.status === 'ASSIGNED') && o.dest_lat && o.dest_lng);
-    if (activeOrders.length === 0) {
-      return null;
-    }
+  // Agrupar rutas activas por conductor utilizando exactamente la misma lógica unificada que DriverView y Cliente
+  const driverRouteGroups = useMemo(() => {
+    const activeOrders = orders.filter(
+      o => (o.status === 'IN_TRANSIT' || o.status === 'ASSIGNED') && o.dest_lat && o.dest_lng && o.assigned_driver_id
+    );
+    if (activeOrders.length === 0) return [];
 
+    let activeGeoCoords = null;
     if (activeRoute?.route_geojson) {
       try {
         const geo = typeof activeRoute.route_geojson === 'string'
           ? JSON.parse(activeRoute.route_geojson)
           : activeRoute.route_geojson;
         const coords = geo?.geometry?.coordinates?.map(c => [c[1], c[0]]);
-        if (coords && coords.length > 1) return coords;
+        if (coords && coords.length > 1) activeGeoCoords = coords;
       } catch {
-        // Fallback abajo
+        // Ignorar JSON malformado
       }
     }
 
-    // Trazar conexión secuencial desde los choferes activos hacia sus paradas asignadas
-    const stops = [];
-
+    const byDriver = new Map();
     for (const o of activeOrders) {
-      if (o.assigned_driver_id) {
-        const live = driverLocations[o.assigned_driver_id];
-        const driverObj = drivers.find(d => d.id === o.assigned_driver_id);
-        const dLat = live?.lat ? Number(live.lat) : (driverObj?.current_lat ? Number(driverObj.current_lat) : null);
-        const dLng = live?.lng ? Number(live.lng) : (driverObj?.current_lng ? Number(driverObj.current_lng) : null);
-        if (dLat && dLng) {
-          stops.push([dLat, dLng]);
-        }
+      if (!byDriver.has(o.assigned_driver_id)) {
+        byDriver.set(o.assigned_driver_id, []);
       }
-      stops.push([Number(o.dest_lat), Number(o.dest_lng)]);
+      byDriver.get(o.assigned_driver_id).push(o);
     }
 
-    if (stops.length > 1) {
-      return stops;
+    const groups = [];
+    for (const [dId, driverOrders] of byDriver.entries()) {
+      const live = driverLocations[dId];
+      const driverObj = drivers.find(d => d.id === dId);
+      const dLat = live?.lat ? Number(live.lat) : (driverObj?.current_lat ? Number(driverObj.current_lat) : null);
+      const dLng = live?.lng ? Number(live.lng) : (driverObj?.current_lng ? Number(driverObj.current_lng) : null);
+
+      const points = [];
+      if (dLat && dLng) {
+        points.push({ lat: dLat, lng: dLng });
+      }
+      for (const ord of driverOrders) {
+        points.push({ lat: Number(ord.dest_lat), lng: Number(ord.dest_lng) });
+      }
+
+      const synced = driverRoutes[dId]?.route_path;
+      const overrideRoute = (Array.isArray(synced) && synced.length > 1)
+        ? synced
+        : (activeRoute?.driver_id === dId ? activeGeoCoords : null);
+
+      if (points.length > 1 || (overrideRoute && overrideRoute.length > 1)) {
+        groups.push({ driverId: dId, points, overrideRoute });
+      }
     }
 
-    return null;
-  }, [activeRoute, orders, drivers, driverLocations]);
+    return groups;
+  }, [activeRoute, orders, drivers, driverLocations, driverRoutes]);
+
+  const routePolyline = useMemo(() => {
+    if (driverRouteGroups.length === 0) return null;
+    const g = driverRouteGroups[0];
+    if (g.overrideRoute && g.overrideRoute.length > 1) {
+      return g.overrideRoute.map(p => Array.isArray(p) ? p : [Number(p.lat), Number(p.lng)]);
+    }
+    return g.points.map(p => [p.lat, p.lng]);
+  }, [driverRouteGroups]);
 
   const getStatusColor = (status) => {
     switch (status) {
@@ -292,34 +320,14 @@ export const LiveFleetMap = ({
           </Popup>
         </Marker>
 
-        {/* Polilínea de Ruta Optimizada (Doble trazo de alto contraste) */}
-        {routePolyline && routePolyline.length > 1 && (
-          <>
-            {/* Trazo sombra exterior */}
-            <Polyline
-              positions={routePolyline}
-              pathOptions={{
-                color: '#1e1b4b',
-                weight: 7,
-                opacity: 0.35,
-                lineCap: 'round',
-                lineJoin: 'round'
-              }}
-            />
-            {/* Trazo principal azul vibrante */}
-            <Polyline
-              positions={routePolyline}
-              pathOptions={{
-                color: '#2563eb',
-                weight: 4.5,
-                opacity: 0.95,
-                dashArray: '10, 8',
-                lineCap: 'round',
-                lineJoin: 'round'
-              }}
-            />
-          </>
-        )}
+        {/* Polilínea de Ruta Unificada por Conductor (Sincronizada con Driver y Cliente) */}
+        {driverRouteGroups.map((group) => (
+          <DriverUnifiedRouteLayer
+            key={`route-${group.driverId}`}
+            points={group.points}
+            overrideRoute={group.overrideRoute}
+          />
+        ))}
 
         {/* Polilínea Forense del Conductor en Disputa (Rastro Rojo con Puntos) */}
         {trailCoords && trailCoords.length > 1 && (

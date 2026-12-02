@@ -8,6 +8,7 @@ const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || (typeof window !== 'undefi
 export const SocketProvider = ({ children }) => {
   const [isConnected, setIsConnected] = useState(false);
   const [driverLocations, setDriverLocations] = useState({});
+  const [driverRoutes, setDriverRoutes] = useState({});
   const socketRef = useRef(null);
 
   useEffect(() => {
@@ -43,6 +44,31 @@ export const SocketProvider = ({ children }) => {
       }));
     });
 
+    // Snapshot inicial y actualizaciones en vivo de rutas activas por conductor
+    socket.on('telemetry:driver_routes_snapshot', (routesList) => {
+      if (!Array.isArray(routesList)) return;
+      const mapped = {};
+      for (const r of routesList) {
+        if (r?.driver_id && Array.isArray(r.route_path) && r.route_path.length > 1) {
+          mapped[r.driver_id] = r;
+        }
+      }
+      setDriverRoutes((prev) => ({ ...prev, ...mapped }));
+    });
+
+    socket.on('telemetry:driver_route', (data) => {
+      if (!data?.driver_id) return;
+      setDriverRoutes((prev) => {
+        const next = { ...prev };
+        if (Array.isArray(data.route_path) && data.route_path.length > 1) {
+          next[data.driver_id] = data;
+        } else {
+          delete next[data.driver_id];
+        }
+        return next;
+      });
+    });
+
     return () => {
       socket.disconnect();
     };
@@ -66,15 +92,23 @@ export const SocketProvider = ({ children }) => {
     }
   };
 
+  const sendDriverRoute = (routeData) => {
+    if (socketRef.current) {
+      socketRef.current.emit('driver:send_route', routeData);
+    }
+  };
+
   return (
     <SocketContext.Provider
       value={{
         socket: socketRef.current,
         isConnected,
         driverLocations,
+        driverRoutes,
         subscribeToOrder,
         unsubscribeFromOrder,
-        sendDriverGPS
+        sendDriverGPS,
+        sendDriverRoute
       }}
     >
       {children}

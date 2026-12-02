@@ -250,3 +250,12 @@ logitrack/
   * Se integró un desplegable `<select>` (`selectedSimOrderId`) en la barra de simulación que permite elegir qué orden asignada del conductor simular.
 * **Bloqueo Persistente de GPS Físico (`simModeRef`):**
   * `simModeRef.current` permanece activo tanto durante la marcha (`simRunning`) como al quedar estacionado en destino (`simCompleted`), evitando que `watchPosition`, `getCurrentPosition` o `keepAliveTimer` sobrescriban la ubicación simulada hasta que el usuario pulse "Volver a GPS Real".
+
+---
+
+## 17. Unificación de Trazado Vial entre Repartidor, Administrador y Cliente
+* **Fuente Única de Verdad (`client/src/utils/routeUtils.jsx`):**
+  * Se consolidaron `WAREHOUSE`, `fetchStreetRoutePoints`, `samplePathPoints`, el hook reactivo `useUnifiedRoute` y el componente `<UnifiedRouteLayer />` en un único módulo compartido consumido por [DriverView.jsx](file:///C:/Users/Maicol/.gemini/antigravity/scratch/logitrack/client/src/pages/DriverView.jsx), [LiveFleetMap.jsx](file:///C:/Users/Maicol/.gemini/antigravity/scratch/logitrack/client/src/components/Map/LiveFleetMap.jsx) y [PublicTrackingPage.jsx](file:///C:/Users/Maicol/.gemini/antigravity/scratch/logitrack/client/src/pages/PublicTrackingPage.jsx).
+* **Sincronización en Vivo por WebSockets (`trackingSocket.js` y `SocketContext.jsx`):**
+  * El evento `driver:send_route` persiste temporalmente en memoria (`activeDriverRoutes`) la polilínea activa del repartidor y la retransmite en tiempo real mediante `telemetry:driver_route` (Admin) y `tracking:driver_route` (salas de seguimiento del Cliente), incluyendo snapshot inicial al conectar.
+  * Tanto en simulación como en telemetría GPS real, las tres pantallas calculan y dibujan exactamente la misma ruta vial sin duplicación de lógica.

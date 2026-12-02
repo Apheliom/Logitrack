@@ -1,0 +1,227 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { Polyline } from 'react-leaflet';
+
+// Almacén Central de Despacho — Cabudare Centro, Estado Lara
+export const WAREHOUSE = {
+  lat: 10.0305,
+  lng: -69.2635,
+  label: 'Almacén Central LogiTrack — Cabudare Centro'
+};
+
+// Caché en memoria compartida para geometrías viales OSRM
+const streetRouteCache = new Map();
+
+const normalizePoint = (pt) => {
+  if (!pt) return null;
+  if (Array.isArray(pt) && pt.length >= 2) {
+    const lat = Number(pt[0]);
+    const lng = Number(pt[1]);
+    return !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
+  }
+  const lat = Number(pt.lat);
+  const lng = Number(pt.lng);
+  return !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
+};
+
+export const normalizeRoutePositions = (pts) => {
+  if (!Array.isArray(pts)) return [];
+  return pts
+    .map(normalizePoint)
+    .filter(Boolean)
+    .map((p) => [p.lat, p.lng]);
+};
+
+export const buildLinearWaypoints = (origin, dest, stepsCount = 18) => {
+  const o = normalizePoint(origin);
+  const d = normalizePoint(dest);
+  if (!o || !d) return [];
+  const pts = [];
+  for (let i = 0; i <= stepsCount; i++) {
+    const t = i / stepsCount;
+    pts.push({
+      lat: Number((o.lat + (d.lat - o.lat) * t).toFixed(6)),
+      lng: Number((o.lng + (d.lng - o.lng) * t).toFixed(6))
+    });
+  }
+  return pts;
+};
+
+export const samplePathPoints = (rawCoords, origin, dest, targetSteps = 22) => {
+  const o = normalizePoint(origin);
+  const d = normalizePoint(dest);
+  if (!o || !d) return [];
+
+  if (!Array.isArray(rawCoords) || rawCoords.length <= 2) {
+    return buildLinearWaypoints(o, d, 18);
+  }
+
+  const sampled = [{ lat: Number(o.lat.toFixed(6)), lng: Number(o.lng.toFixed(6)) }];
+  const maxIdx = rawCoords.length - 1;
+  for (let i = 1; i < targetSteps; i++) {
+    const idx = Math.round((i / targetSteps) * maxIdx);
+    const pt = normalizePoint(rawCoords[idx]);
+    if (pt) {
+      sampled.push({ lat: Number(pt.lat.toFixed(6)), lng: Number(pt.lng.toFixed(6)) });
+    }
+  }
+  sampled.push({ lat: Number(d.lat.toFixed(6)), lng: Number(d.lng.toFixed(6)) });
+  return sampled;
+};
+
+/**
+ * Obtiene la geometría vial real entre 2 o más puntos usando OSRM,
+ * con caché en memoria y respaldo exacto punto-a-punto si no hay respuesta.
+ */
+export const fetchStreetRoutePoints = async (rawPoints, { timeoutMs = 3500 } = {}) => {
+  const points = (rawPoints || []).map(normalizePoint).filter(Boolean);
+  if (points.length < 2) return [];
+
+  const cacheKey = points
+    .map((p, idx) =>
+      idx === points.length - 1
+        ? `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`
+        : `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`
+    )
+    .join(';');
+
+  if (streetRouteCache.has(cacheKey)) {
+    const cached = streetRouteCache.get(cacheKey);
+    const cloned = cached.map((p) => ({ ...p }));
+    cloned[0] = { ...points[0] };
+    cloned[cloned.length - 1] = { ...points[points.length - 1] };
+    return cloned;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const coordStr = points.map((p) => `${p.lng},${p.lat}`).join(';');
+    const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`;
+
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeoutId);
+
+    if (res.ok) {
+      const data = await res.json();
+      const coords = data?.routes?.[0]?.geometry?.coordinates;
+      if (Array.isArray(coords) && coords.length >= 2) {
+        const path = coords.map(([lng, lat]) => ({
+          lat: Number(Number(lat).toFixed(6)),
+          lng: Number(Number(lng).toFixed(6))
+        }));
+        path[0] = { ...points[0] };
+        path[path.length - 1] = { ...points[points.length - 1] };
+        streetRouteCache.set(cacheKey, path);
+        return path.map((p) => ({ ...p }));
+      }
+    }
+  } catch (_) {
+    // Respaldo limpio sin ruido de consola en caída temporal de red
+  }
+
+  return points.map((p) => ({ ...p }));
+};
+
+/**
+ * Construye los pasos discretos de simulación sobre calles reales (OSRM)
+ * garantizando origen exacto y parada exacta en destino.
+ */
+export const fetchSimulationWaypoints = async (origin, dest, targetSteps = 22) => {
+  const o = normalizePoint(origin);
+  const d = normalizePoint(dest);
+  if (!o || !d) return [];
+  const streetPoints = await fetchStreetRoutePoints([o, d], { timeoutMs: 3500 });
+  return samplePathPoints(streetPoints, o, d, targetSteps);
+};
+
+/**
+ * Hook unificado para Driver, Admin y Cliente:
+ * Si existe una ruta sincronizada (overrideRoute), la usa exactamente igual;
+ * en caso contrario calcula la misma ruta vial OSRM para los puntos dados.
+ */
+export const useUnifiedRoute = (rawPoints = [], overrideRoute = null) => {
+  const overridePositions = useMemo(
+    () => normalizeRoutePositions(overrideRoute),
+    [overrideRoute]
+  );
+
+  const validPoints = useMemo(
+    () => (rawPoints || []).map(normalizePoint).filter(Boolean),
+    [JSON.stringify(rawPoints)]
+  );
+
+  const pointsKey = useMemo(
+    () =>
+      validPoints
+        .map((p, idx) =>
+          idx === validPoints.length - 1
+            ? `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`
+            : `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`
+        )
+        .join(';'),
+    [validPoints]
+  );
+
+  const [streetPositions, setStreetPositions] = useState([]);
+
+  useEffect(() => {
+    if (overridePositions.length > 1) {
+      setStreetPositions(overridePositions);
+      return;
+    }
+
+    if (validPoints.length < 2) {
+      setStreetPositions([]);
+      return;
+    }
+
+    let isMounted = true;
+    // Mostrar inmediatamente enlace directo mientras resuelve geometría vial
+    setStreetPositions(validPoints.map((p) => [p.lat, p.lng]));
+
+    fetchStreetRoutePoints(validPoints).then((resolved) => {
+      if (!isMounted) return;
+      if (resolved && resolved.length > 1) {
+        setStreetPositions(resolved.map((p) => [p.lat, p.lng]));
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [pointsKey, overridePositions]);
+
+  return overridePositions.length > 1 ? overridePositions : streetPositions;
+};
+
+/**
+ * Capa visual única de polilínea para DriverView, LiveFleetMap (Admin) y PublicTrackingPage (Cliente).
+ */
+export const UnifiedRouteLayer = ({ positions = [] }) => {
+  if (!Array.isArray(positions) || positions.length < 2) return null;
+
+  return (
+    <>
+      <Polyline
+        positions={positions}
+        pathOptions={{
+          color: '#0f172a',
+          weight: 7,
+          opacity: 0.25,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }}
+      />
+      <Polyline
+        positions={positions}
+        pathOptions={{
+          color: '#2563eb',
+          weight: 4.5,
+          opacity: 0.95,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }}
+      />
+    </>
+  );
+};
