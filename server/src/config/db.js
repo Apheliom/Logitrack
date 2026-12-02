@@ -124,7 +124,89 @@ const ensureColumns = async () => {
       EXCEPTION WHEN OTHERS THEN NULL;
       END $$;
 
+      -- Columnas de cliente propietario de la orden (integridad referencial 3FN)
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS client_user_id UUID REFERENCES users(id) ON DELETE SET NULL;
+
+      -- Catálogo maestro de productos (3FN)
+      CREATE TABLE IF NOT EXISTS products (
+        id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+        name VARCHAR(160) NOT NULL,
+        category VARCHAR(80) NOT NULL,
+        price NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
+        description TEXT NOT NULL,
+        image_url TEXT NOT NULL,
+        stock INT NOT NULL DEFAULT 50 CHECK (stock >= 0),
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_products_active_cat ON products(is_active, category);
+      CREATE INDEX IF NOT EXISTS idx_products_created ON products(created_at DESC);
+
+      -- Carrito persistente por usuario (3FN)
+      CREATE TABLE IF NOT EXISTS cart_items (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        quantity INT NOT NULL CHECK (quantity > 0),
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        CONSTRAINT uq_cart_user_product UNIQUE (user_id, product_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_cart_items_user ON cart_items(user_id, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_cart_items_product ON cart_items(product_id);
+
+      -- Detalle normalizado de ítems por orden (3FN)
+      CREATE TABLE IF NOT EXISTS order_items_detail (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        product_id VARCHAR(64) REFERENCES products(id) ON DELETE SET NULL,
+        product_name VARCHAR(160) NOT NULL,
+        unit_price NUMERIC(10, 2) NOT NULL CHECK (unit_price >= 0),
+        quantity INT NOT NULL CHECK (quantity > 0),
+        subtotal NUMERIC(10, 2) GENERATED ALWAYS AS (unit_price * quantity) STORED,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_order_items_detail_order ON order_items_detail(order_id);
+      CREATE INDEX IF NOT EXISTS idx_order_items_detail_product ON order_items_detail(product_id);
+
+      -- Semilla idempotente del catálogo base si está vacío
+      INSERT INTO products (id, name, category, price, description, image_url, stock, is_active)
+      VALUES
+        ('prod-01', 'Teclado Mecánico Inalámbrico Pro', 'Tecnología', 49.00, 'Switches silenciosos, conexión Bluetooth dual y batería de larga duración.', 'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=500&q=80', 40, true),
+        ('prod-02', 'Botiquín de Primeros Auxilios Estuche Rígido', 'Salud & Cuidado', 28.50, '45 insumos médicos esenciales de respuesta rápida en estuche impermeable.', 'https://images.unsplash.com/photo-1603398938378-e54eab446dde?auto=format&fit=crop&w=500&q=80', 35, true),
+        ('prod-03', 'Café de Origen Tostado Artesanal 500g', 'Gourmet', 18.00, 'Granos arábica seleccionados con tueste medio y notas de caramelo.', 'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?auto=format&fit=crop&w=500&q=80', 60, true),
+        ('prod-04', 'Auriculares Inalámbricos Noise Cancelling', 'Audio', 68.00, 'Cancelación activa de ruido ambiental, micrófono de alta definición y 30h de autonomía.', 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=500&q=80', 25, true),
+        ('prod-05', 'Kit de Herramientas de Precisión 24 en 1', 'Ferretería', 32.00, 'Puntas imantadas de aleación S2 para electrónica, telefonía y mantenimiento.', 'https://images.unsplash.com/photo-1581783342308-f792dbdd27c5?auto=format&fit=crop&w=500&q=80', 45, true),
+        ('prod-06', 'Termo Térmico de Acero Inoxidable 1L', 'Accesorios', 24.00, 'Aislamiento al vacío que conserva bebidas frías 24h y calientes 12h sin condensación.', 'https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=500&q=80', 50, true)
+      ON CONFLICT (id) DO NOTHING;
+
+      -- Certificar KYC de cuentas demo sembradas en drivers para pruebas inmediatas
+      UPDATE drivers
+      SET kyc_status = 'VERIFIED',
+          kyc_verified_at = COALESCE(kyc_verified_at, NOW())
+      WHERE id IN ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb')
+        AND (kyc_status IS NULL OR kyc_status = 'UNVERIFIED');
+
+      -- Normalización de constraint de estado en orders (incluye DISPUTED)
+      DO $$
+      BEGIN
+        ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
+        ALTER TABLE orders ADD CONSTRAINT orders_status_check
+          CHECK (status IN ('PENDING', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'FAILED', 'DISPUTED'));
+      EXCEPTION WHEN OTHERS THEN NULL;
+      END $$;
+
       -- Índices de optimización de alto rendimiento
+      CREATE INDEX IF NOT EXISTS idx_users_role_active ON users(role, is_active);
+      CREATE INDEX IF NOT EXISTS idx_drivers_kyc_status ON drivers(kyc_status, is_available);
+      CREATE INDEX IF NOT EXISTS idx_orders_client_user ON orders(client_user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_orders_disputed ON orders(is_disputed, disputed_at DESC) WHERE is_disputed = true;
+      CREATE INDEX IF NOT EXISTS idx_delivery_routes_driver_status ON delivery_routes(driver_id, status);
+      CREATE INDEX IF NOT EXISTS idx_sys_notif_user_unread ON system_notifications(user_id, is_read, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_dispute_tips_created ON dispute_peer_tips(order_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_order_logs_changed_by ON order_status_logs(changed_by);
       CREATE INDEX IF NOT EXISTS idx_orders_items_gin ON orders USING GIN (order_items);
       CREATE INDEX IF NOT EXISTS idx_orders_driver_perf ON orders(assigned_driver_id, status);
       CREATE INDEX IF NOT EXISTS idx_orders_rating_perf ON orders(client_rating) WHERE client_rating IS NOT NULL;

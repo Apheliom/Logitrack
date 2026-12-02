@@ -248,6 +248,8 @@ const getMe = async (req, res) => {
   try {
     const result = await db.query(
       `SELECT u.id, u.email, u.full_name, u.role, u.phone, u.created_at,
+              COALESCE(d.kyc_status, u.kyc_status, 'UNVERIFIED') AS kyc_status,
+              COALESCE(d.kyc_notes, u.kyc_notes) AS kyc_notes,
               d.id AS driver_id, d.vehicle_type, d.license_plate, d.current_lat, d.current_lng, d.status AS driver_status
        FROM users u
        LEFT JOIN drivers d ON d.user_id = u.id

@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { SignaturePadModal } from '../components/Orders/SignaturePadModal';
+import { KYCCaptureModal } from '../components/KYC/KYCCaptureModal';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import {
@@ -39,7 +40,10 @@ import {
   Send,
   Compass,
   Wifi,
-  X
+  X,
+  Lock,
+  Camera,
+  FileText
 } from 'lucide-react';
 
 const warehouseIcon = L.divIcon({
@@ -143,7 +147,7 @@ const getDistanceInMeters = (lat1, lon1, lat2, lon2) => {
 };
 
 export const DriverView = () => {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { socket, isConnected, sendDriverGPS, sendDriverRoute } = useSocket();
   const [activeTab, setActiveTab] = useState('ASSIGNED'); // 'ASSIGNED' | 'POOL'
   const [assignedOrders, setAssignedOrders] = useState([]);
@@ -174,6 +178,12 @@ export const DriverView = () => {
   const [simActiveOrder, setSimActiveOrder] = useState(null);
   const [selectedSimOrderId, setSelectedSimOrderId] = useState('');
   const [geofenceAlertOrder, setGeofenceAlertOrder] = useState(null);
+  const [kycModalMode, setKycModalMode] = useState(null); // 'selfie' | 'document_front' | 'document_back'
+  const [kycUploadData, setKycUploadData] = useState({ selfie: '', docFront: '', docBack: '' });
+  const [submittingKyc, setSubmittingKyc] = useState(false);
+
+  const kycStatus = user?.kyc_status || 'UNVERIFIED';
+  const isKycVerified = kycStatus === 'VERIFIED';
   const simModeRef = useRef(false); // Bloquea GPS real tanto en ejecución como al llegar a destino
   const simOriginRef = useRef({ lat: WAREHOUSE.lat, lng: WAREHOUSE.lng });
   const simTimerRef = useRef(null);
@@ -494,8 +504,12 @@ export const DriverView = () => {
     if (simTimerRef.current) clearInterval(simTimerRef.current);
   }, []);
 
-  // Reclamar paquete libre para la ruta
+  // Reclamar paquete libre para la ruta (bloqueado hasta aprobación KYC por Administrador)
   const handleClaimOrder = async (orderId) => {
+    if (!isKycVerified) {
+      alert('Acceso restringido: Tu verificación biométrica KYC debe ser aprobada por Despacho Central antes de poder tomar pedidos.');
+      return;
+    }
     try {
       const res = await api.patch(`/orders/${orderId}/claim`, {});
       if (res.success) {
@@ -505,6 +519,29 @@ export const DriverView = () => {
       }
     } catch (err) {
       alert('Error al reclamar paquete: ' + err.message);
+    }
+  };
+
+  const handleSubmitDriverKyc = async () => {
+    if (!kycUploadData.selfie || !kycUploadData.docFront) {
+      alert('Debes capturar tanto tu selfie facial en vivo como la foto frontal de tu cédula de identidad.');
+      return;
+    }
+    try {
+      setSubmittingKyc(true);
+      const res = await api.post('/auth/kyc/submit', {
+        kyc_selfie: kycUploadData.selfie,
+        kyc_document_front: kycUploadData.docFront,
+        kyc_document_back: kycUploadData.docBack || null
+      });
+      if (res.success) {
+        alert('Documentación KYC enviada correctamente. Despacho Central revisará tu expediente.');
+        await refreshUser();
+      }
+    } catch (err) {
+      alert('Error al enviar KYC: ' + err.message);
+    } finally {
+      setSubmittingKyc(false);
     }
   };
 
@@ -619,9 +656,17 @@ export const DriverView = () => {
           setPeerDisputeAlert(alertData);
         }
       };
+      const handleKycUpdated = (data) => {
+        if (data?.userId === user?.id || data?.driverId === driverId) {
+          refreshUser();
+          loadData();
+        }
+      };
       socket.on('alert:delivery_dispute', handleDispute);
+      socket.on('driver:kyc_updated', handleKycUpdated);
       return () => {
         socket.off('alert:delivery_dispute', handleDispute);
+        socket.off('driver:kyc_updated', handleKycUpdated);
       };
     }
   }, [socket, driverId]);
@@ -688,6 +733,95 @@ export const DriverView = () => {
           </div>
         </div>,
         document.body
+      )}
+
+      {/* Banner de Control KYC Obligatorio para Repartidores */}
+      {!isKycVerified && (
+        <div
+          className={`p-5 rounded-3xl border shadow-xs space-y-3 ${
+            kycStatus === 'REJECTED'
+              ? 'bg-rose-50 border-rose-300 text-rose-950'
+              : 'bg-amber-50 border-amber-300 text-amber-950'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <div
+              className={`p-2.5 rounded-2xl text-white shrink-0 ${
+                kycStatus === 'REJECTED' ? 'bg-rose-600' : 'bg-amber-600'
+              }`}
+            >
+              <Lock className="w-5 h-5" />
+            </div>
+            <div className="flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold">
+                  {kycStatus === 'PENDING'
+                    ? 'Expediente KYC en Revisión por Despacho Central'
+                    : kycStatus === 'REJECTED'
+                      ? 'Verificación KYC Rechazada — Actualización Requerida'
+                      : 'Verificación de Identidad KYC Pendiente'}
+                </h3>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/80 border border-current/20 uppercase">
+                  Estado: {kycStatus}
+                </span>
+              </div>
+              <p className="text-xs mt-1 leading-relaxed opacity-90">
+                {kycStatus === 'PENDING'
+                  ? 'Ya recibimos tu cédula y selfie facial. Por seguridad operativa, no podrás tomar pedidos de la bolsa libre hasta que un Administrador apruebe tu expediente.'
+                  : kycStatus === 'REJECTED'
+                    ? `Motivo indicado por auditoría: ${user?.kyc_notes || 'Documentación ilegible o discrepancia facial'}. Vuelve a capturar tu selfie y cédula para habilitar tu cuenta.`
+                    : 'Debes enviar tu selfie facial en vivo y cédula de identidad para que el Administrador autorice tu cuenta y puedas tomar pedidos.'}
+              </p>
+            </div>
+          </div>
+
+          {kycStatus !== 'PENDING' && (
+            <div className="pt-2 border-t border-black/10 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setKycModalMode('SELFIE')}
+                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border text-xs font-bold transition ${
+                    kycUploadData.selfie
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Camera className="w-4 h-4 text-blue-600" />
+                    <span>1. Selfie Facial</span>
+                  </span>
+                  <span>{kycUploadData.selfie ? 'Capturada' : 'Capturar'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setKycModalMode('DOCUMENT_FRONT')}
+                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border text-xs font-bold transition ${
+                    kycUploadData.docFront
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-blue-600" />
+                    <span>2. Cédula Frontal</span>
+                  </span>
+                  <span>{kycUploadData.docFront ? 'Capturada' : 'Capturar'}</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={submittingKyc || !kycUploadData.selfie || !kycUploadData.docFront}
+                onClick={handleSubmitDriverKyc}
+                className="w-full py-2.5 px-4 bg-slate-900 hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition disabled:opacity-50"
+              >
+                {submittingKyc ? 'Enviando expediente...' : 'Enviar Expediente KYC a Revisión'}
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
       {/* Alerta de Retorno Inmediato para Conductor Implicado (Alarma Activa cada 5s) */}
@@ -1393,10 +1527,25 @@ export const DriverView = () => {
                   </span>
                   <button
                     onClick={() => handleClaimOrder(order.id)}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition"
+                    disabled={!isKycVerified}
+                    title={!isKycVerified ? 'Requiere aprobación KYC del Administrador' : 'Tomar pedido para tu ruta'}
+                    className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold shadow-xs transition ${
+                      isKycVerified
+                        ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                        : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    }`}
                   >
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    <span>Tomar Paquete</span>
+                    {isKycVerified ? (
+                      <>
+                        <PlusCircle className="w-3.5 h-3.5" />
+                        <span>Tomar Paquete</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Requiere KYC Aprobado</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -1537,6 +1686,23 @@ export const DriverView = () => {
         </div>,
         document.body
       )}
+
+      {/* Modal de Captura Biométrica y Cédula KYC para Conductores */}
+      <KYCCaptureModal
+        isOpen={!!kycModalMode}
+        mode={kycModalMode || 'SELFIE'}
+        onClose={() => setKycModalMode(null)}
+        onCapture={(imgBase64) => {
+          if (kycModalMode === 'SELFIE') {
+            setKycUploadData((prev) => ({ ...prev, selfie: imgBase64 }));
+          } else if (kycModalMode === 'DOCUMENT_FRONT') {
+            setKycUploadData((prev) => ({ ...prev, docFront: imgBase64 }));
+          } else if (kycModalMode === 'DOCUMENT_BACK') {
+            setKycUploadData((prev) => ({ ...prev, docBack: imgBase64 }));
+          }
+          setKycModalMode(null);
+        }}
+      />
 
     </div>
   );

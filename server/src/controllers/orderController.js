@@ -90,11 +90,12 @@ const createOrder = async (req, res) => {
 
       const result = await client.query(
         `INSERT INTO orders 
-         (tracking_number, client_name, client_phone, delivery_address, dest_lat, dest_lng, priority, status, assigned_driver_id, delivery_notes, total_amount, order_items)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         (tracking_number, client_user_id, client_name, client_phone, delivery_address, dest_lat, dest_lng, priority, status, assigned_driver_id, delivery_notes, total_amount, order_items)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING *`,
         [
           trackingNumber,
+          req.user ? req.user.id : null,
           client_name,
           client_phone || null,
           delivery_address,
@@ -110,6 +111,31 @@ const createOrder = async (req, res) => {
       );
 
       const newOrder = result.rows[0];
+
+      // Insertar ítems normalizados en order_items_detail (3FN)
+      if (Array.isArray(order_items) && order_items.length > 0) {
+        for (const item of order_items) {
+          const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
+          const unitPrice = Math.max(0, Number(item.price) || 0);
+          const prodId = item.id ? String(item.id) : null;
+          // Verificar si el producto existe en tabla products para respetar FK
+          let validProductId = null;
+          if (prodId) {
+            const pCheck = await client.query('SELECT id FROM products WHERE id = $1', [prodId]);
+            if (pCheck.rows.length > 0) validProductId = prodId;
+          }
+          await client.query(
+            `INSERT INTO order_items_detail (order_id, product_id, product_name, unit_price, quantity)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [newOrder.id, validProductId, item.name || prodId || 'Producto', unitPrice, qty]
+          );
+        }
+
+        // Vaciar carrito persistente del usuario al completar compra desde tienda
+        if (req.user && req.user.id && req.body.from_cart !== false) {
+          await client.query('DELETE FROM cart_items WHERE user_id = $1', [req.user.id]);
+        }
+      }
 
       // Registrar auditoría de creación
       await client.query(
@@ -319,18 +345,40 @@ const claimOrder = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Obtener el ID de conductor del usuario autenticado
+    // Verificar perfil y aprobación KYC obligatoria del repartidor
+    const driverRes = await db.query(
+      'SELECT id, kyc_status FROM drivers WHERE user_id = $1',
+      [req.user.id]
+    );
+
     let driverId = req.user.driver_id;
-    if (!driverId) {
-      const driverRes = await db.query('SELECT id FROM drivers WHERE user_id = $1', [req.user.id]);
-      if (driverRes.rows.length > 0) {
-        driverId = driverRes.rows[0].id;
-      } else {
-        return res.status(403).json({
-          success: false,
-          message: 'No se encontró un perfil de repartidor activo para esta cuenta.'
-        });
-      }
+    let driverKycStatus = null;
+
+    if (driverRes.rows.length > 0) {
+      driverId = driverRes.rows[0].id;
+      driverKycStatus = driverRes.rows[0].kyc_status;
+    } else if (driverId) {
+      const fallbackRes = await db.query('SELECT kyc_status FROM drivers WHERE id = $1', [driverId]);
+      driverKycStatus = fallbackRes.rows[0]?.kyc_status || 'UNVERIFIED';
+    } else {
+      return res.status(403).json({
+        success: false,
+        message: 'No se encontró un perfil de repartidor activo para esta cuenta.'
+      });
+    }
+
+    if (driverKycStatus !== 'VERIFIED') {
+      const reasonMsg =
+        driverKycStatus === 'PENDING'
+          ? 'Tu verificación KYC (Cédula y Selfie) está pendiente de aprobación por Despacho Central. No puedes tomar pedidos hasta ser certificado.'
+          : driverKycStatus === 'REJECTED'
+            ? 'Tu verificación KYC fue rechazada. Reenvía tu documentación para que Despacho Central habilite tu cuenta.'
+            : 'Debes completar y aprobar tu verificación biométrica KYC con Despacho Central antes de tomar pedidos.';
+      return res.status(403).json({
+        success: false,
+        kyc_status: driverKycStatus,
+        message: reasonMsg
+      });
     }
 
     const client = await db.pool.connect();
@@ -418,10 +466,11 @@ const claimOrder = async (req, res) => {
 
 const getMyOrders = async (req, res) => {
   try {
+    const userId = req.user.id;
     const userPhone = req.user.phone || '';
     const userName = req.user.full_name || '';
 
-    // Buscar pedidos que coincidan con el cliente o pedidos recientes
+    // Buscar pedidos vinculados directamente por client_user_id o coincidencia de contacto
     const result = await db.query(
       `SELECT o.*, 
               u.full_name AS driver_name,
@@ -433,10 +482,10 @@ const getMyOrders = async (req, res) => {
        FROM orders o
        LEFT JOIN drivers d ON o.assigned_driver_id = d.id
        LEFT JOIN users u ON d.user_id = u.id
-       WHERE o.client_phone = $1 OR o.client_name ILIKE $2 OR o.created_at >= NOW() - INTERVAL '7 days'
+       WHERE o.client_user_id = $1 OR o.client_phone = $2 OR o.client_name ILIKE $3
        ORDER BY o.created_at DESC
        LIMIT 30`,
-      [userPhone, `%${userName}%`]
+      [userId, userPhone, `%${userName}%`]
     );
 
     return res.status(200).json({

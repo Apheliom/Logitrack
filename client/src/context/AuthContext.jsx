@@ -8,6 +8,20 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(localStorage.getItem('logitrack_token') || null);
   const [loading, setLoading] = useState(true);
 
+  const refreshUser = async () => {
+    const storedToken = localStorage.getItem('logitrack_token');
+    if (!storedToken) return null;
+    try {
+      const res = await api.get('/auth/me');
+      if (res.success && res.user) {
+        setUser(res.user);
+        localStorage.setItem('logitrack_user', JSON.stringify(res.user));
+        return res.user;
+      }
+    } catch (_) {}
+    return null;
+  };
+
   useEffect(() => {
     const initializeAuth = async () => {
       const storedToken = localStorage.getItem('logitrack_token');
@@ -64,7 +78,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout, isAuthenticated: !!user }}>
+    <AuthContext.Provider value={{ user, token, loading, login, register, logout, refreshUser, isAuthenticated: !!user }}>
       {children}
     </AuthContext.Provider>
   );

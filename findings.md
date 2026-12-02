@@ -259,3 +259,18 @@ logitrack/
 * **Sincronización en Vivo por WebSockets (`trackingSocket.js` y `SocketContext.jsx`):**
   * El evento `driver:send_route` persiste temporalmente en memoria (`activeDriverRoutes`) la polilínea activa del repartidor y la retransmite en tiempo real mediante `telemetry:driver_route` (Admin) y `tracking:driver_route` (salas de seguimiento del Cliente), incluyendo snapshot inicial al conectar.
   * Tanto en simulación como en telemetría GPS real, las tres pantallas calculan y dibujan exactamente la misma ruta vial sin duplicación de lógica.
+
+---
+
+## 18. Catálogo Dinámico, Carrito Persistente, Normalización 3FN y Bloqueo KYC de Pedidos
+* **Normalización 3FN e Indexación Integral (`schema.sql` y `db.js`):**
+  * **`products`:** Catálogo maestro administrable sin programar (`name`, `category`, `price CHECK >= 0`, `description`, `image_url`, `stock CHECK >= 0`, `is_active`, `created_by`), sembrado idempotente e indexado por `(is_active, category)` y `(created_at DESC)`.
+  * **`cart_items`:** Carrito persistente en base de datos por usuario (`user_id`, `product_id`, `quantity > 0`) con unicidad `UNIQUE (user_id, product_id)`, índices `idx_cart_items_user` e `idx_cart_items_product`, eliminando redundancias de precios o nombres.
+  * **`order_items_detail`:** Detalle normalizado 3FN con columna calculada `subtotal GENERATED ALWAYS AS (unit_price * quantity) STORED` e integridad referencial `ON DELETE CASCADE` hacia `orders`.
+  * **Auditoría de Tablas Previas:** Agregado `orders.client_user_id` + índices `idx_orders_client_user`, `idx_orders_disputed`, `idx_users_role_active`, `idx_drivers_kyc_status`, `idx_delivery_routes_driver_status`, `idx_sys_notif_user_unread`, `idx_dispute_tips_created` y `idx_order_logs_changed_by`, además de sincronizar `CHECK` de estado `'DISPUTED'` y columnas KYC/breadcrumbs directamente en `schema.sql`.
+* **Módulos de Tienda y Catálogo Admin:**
+  * `AdminProductsPage.jsx` (`/admin/products`): Permite al administrador crear, editar, ocultar o eliminar productos con subida y compresión JPEG automática de imágenes o URL externa, propagando `catalog:updated` en vivo.
+  * `ProductDetailModal.jsx` y `CartDrawerModal.jsx`: Módulos dedicados para ficha técnica de producto y carrito persistente sincronizado con `/api/cart` (y fusión automática desde `localStorage` para invitados al iniciar sesión).
+* **Bloqueo Estricto de Toma de Pedidos por KYC (`orderController.js`, `authController.js`, `DriverView.jsx`):**
+  * `claimOrder` verifica en base de datos `drivers.kyc_status === 'VERIFIED'` devolviendo `403 Forbidden` mientras esté `PENDING`, `UNVERIFIED` o `REJECTED`.
+  * `DriverView.jsx` escucha `driver:kyc_updated`, refresca el perfil desde `/auth/me`, bloquea el botón de toma de pedidos y habilita captura/reenvío de selfie y cédula hasta que Despacho Central certifique el expediente.

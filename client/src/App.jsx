@@ -8,6 +8,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { AdminAnalyticsPage } from './pages/AdminAnalyticsPage';
 import { AdminDriversPage } from './pages/AdminDriversPage';
+import { AdminProductsPage } from './pages/AdminProductsPage';
 import { DriverView } from './pages/DriverView';
 import { CustomerStorePage } from './pages/CustomerStorePage';
 import { ClientOrdersPage } from './pages/ClientOrdersPage';
@@ -97,6 +98,14 @@ export function App() {
                   element={
                     <ProtectedRoute allowedRoles={['ADMIN']}>
                       <AdminDriversPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/products"
+                  element={
+                    <ProtectedRoute allowedRoles={['ADMIN']}>
+                      <AdminProductsPage />
                     </ProtectedRoute>
                   }
                 />
