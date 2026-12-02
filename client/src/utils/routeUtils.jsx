@@ -107,6 +107,85 @@ export const fetchFastestStreetRoute = async (origin, dest, { timeoutMs = 3500 }
   };
 };
 
+// Ajusta cualquier polilínea a pasos suaves uniformes en metros para evitar saltos visuales
+export const densifyPathByMeters = (rawCoords = [], stepMeters = 55, maxSteps = 45) => {
+  const pts = (rawCoords || []).map(normalizePoint).filter(Boolean);
+  if (pts.length === 0) return [];
+  if (pts.length === 1) return [pts[0]];
+
+  const dense = [{ ...pts[0] }];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const segDist = calculateDistanceMeters(a, b);
+    const subSteps = Math.max(1, Math.round(segDist / stepMeters));
+    for (let s = 1; s <= subSteps; s++) {
+      const t = s / subSteps;
+      dense.push({
+        lat: Number((a.lat + (b.lat - a.lat) * t).toFixed(6)),
+        lng: Number((a.lng + (b.lng - a.lng) * t).toFixed(6))
+      });
+    }
+  }
+
+  if (dense.length <= maxSteps) return dense;
+  const reduced = [dense[0]];
+  const lastIdx = dense.length - 1;
+  for (let i = 1; i < maxSteps - 1; i++) {
+    const idx = Math.round((i / (maxSteps - 1)) * lastIdx);
+    reduced.push(dense[idx]);
+  }
+  reduced.push(dense[lastIdx]);
+  return reduced;
+};
+
+// Ajusta una coordenada candidata exactamente a la calle real más cercana (OSRM nearest)
+export const fetchNearestRoadPoint = async (point, { timeoutMs = 2500 } = {}) => {
+  const pt = normalizePoint(point);
+  if (!pt) return null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const url = `https://router.project-osrm.org/nearest/v1/driving/${pt.lng},${pt.lat}?number=1`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = await res.json();
+      const loc = data?.waypoints?.[0]?.location;
+      if (Array.isArray(loc) && loc.length >= 2) {
+        return { lat: Number(Number(loc[1]).toFixed(6)), lng: Number(Number(loc[0]).toFixed(6)) };
+      }
+    }
+  } catch (_) {}
+  return pt;
+};
+
+// Genera un giro gradual sobre calle lateral real conectada al cruce actual (sin saltos entre manzanas)
+export const fetchSideStreetDetour = async (currentPoint, headingDest) => {
+  const cur = normalizePoint(currentPoint);
+  const dst = normalizePoint(headingDest);
+  if (!cur || !dst) return [];
+
+  const dLat = dst.lat - cur.lat;
+  const dLng = dst.lng - cur.lng;
+  const norm = Math.sqrt(dLat * dLat + dLng * dLng) || 0.001;
+  // Vector diagonal (avance + giro lateral ~150m) hacia la primera calle transversal
+  const fwdLat = dLat / norm;
+  const fwdLng = dLng / norm;
+  const perpLat = -dLng / norm;
+  const perpLng = dLat / norm;
+
+  const candidate = {
+    lat: Number((cur.lat + (fwdLat * 0.4 + perpLat * 0.9) * 0.0015).toFixed(6)),
+    lng: Number((cur.lng + (fwdLng * 0.4 + perpLng * 0.9) * 0.0015).toFixed(6))
+  };
+
+  const snappedCorner = await fetchNearestRoadPoint(candidate);
+  const detourRoad = await fetchStreetRoutePoints([cur, snappedCorner], { timeoutMs: 3000 });
+  const steps = densifyPathByMeters(detourRoad.length > 1 ? detourRoad : [cur, snappedCorner], 40, 8);
+  return steps.slice(1);
+};
+
 export const buildLinearWaypoints = (origin, dest, stepsCount = 18) => {
   const o = normalizePoint(origin);
   const d = normalizePoint(dest);

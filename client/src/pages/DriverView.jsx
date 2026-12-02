@@ -11,8 +11,9 @@ import {
   WAREHOUSE,
   fetchStreetRoutePoints,
   fetchFastestStreetRoute,
+  fetchSideStreetDetour,
+  densifyPathByMeters,
   getMinDistanceToRouteMeters,
-  samplePathPoints,
   useUnifiedRoute,
   UnifiedRouteLayer
 } from '../utils/routeUtils';
@@ -430,8 +431,8 @@ export const DriverView = () => {
     const streetPoints = await fetchStreetRoutePoints([WAREHOUSE, dest]);
     if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
 
-    let queue = samplePathPoints(streetPoints, WAREHOUSE, dest, 22);
-    const initialRoadPath = streetPoints.length > 2 ? streetPoints : queue;
+    const initialRoadPath = streetPoints.length > 2 ? streetPoints : densifyPathByMeters([WAREHOUSE, dest], 55, 32);
+    let queue = densifyPathByMeters(initialRoadPath, 55, 36);
 
     setSimPreparing(false);
     setSimRoutePath(initialRoadPath);
@@ -446,7 +447,7 @@ export const DriverView = () => {
     setSimCompleted(false);
     setStatusMessage(
       simulateDetour
-        ? `Simulación de desvío iniciada hacia ${resolvedOrder.tracking_number} — El vehículo saldrá de la ruta para demostrar recálculo.`
+        ? `Simulación de desvío iniciada hacia ${resolvedOrder.tracking_number} — El vehículo girará en la próxima intersección para demostrar recálculo.`
         : `Simulando ruta desde Almacén Central hacia ${resolvedOrder.tracking_number} (${resolvedOrder.client_name}).`
     );
 
@@ -461,24 +462,13 @@ export const DriverView = () => {
     const runNextStep = async () => {
       if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
 
-      // Al alcanzar el punto de desvío sobre la ruta, insertar giro gradual por calle lateral (sin teletransportación)
+      // Al alcanzar el punto de desvío sobre la ruta, girar suavemente por calle lateral real (OSRM nearest)
       if (simulateDetour && !detourInjected && stepIdx >= detourTriggerIdx && stepIdx < queue.length - 2) {
         detourInjected = true;
         const currentWp = queue[stepIdx - 1] || queue[0];
-        const dLat = dest.lat - currentWp.lat;
-        const dLng = dest.lng - currentWp.lng;
-        const norm = Math.sqrt(dLat * dLat + dLng * dLng) || 0.001;
-        const perpLat = (-dLng / norm) * 0.0024; // ~250m hacia calle lateral
-        const perpLng = (dLat / norm) * 0.0024;
-        const offTarget = {
-          lat: Number((currentWp.lat + perpLat).toFixed(6)),
-          lng: Number((currentWp.lng + perpLng).toFixed(6))
-        };
-
-        const detourStreet = await fetchStreetRoutePoints([currentWp, offTarget]);
+        const detourSteps = await fetchSideStreetDetour(currentWp, dest);
         if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
 
-        const detourSteps = samplePathPoints(detourStreet, currentWp, offTarget, 4).slice(1);
         if (detourSteps.length > 0) {
           queue = [...detourSteps];
           stepIdx = 0;
@@ -528,7 +518,7 @@ export const DriverView = () => {
           });
           setStatusMessage(`Nueva ruta más rápida calculada (${(fastest.distanceMeters / 1000).toFixed(2)} km). Continuando hacia ${resolvedOrder.tracking_number}.`);
 
-          queue = samplePathPoints(newRoadPath, wp, dest, 15).slice(1);
+          queue = densifyPathByMeters(newRoadPath, 55, 30).slice(1);
           stepIdx = 0;
         }
       }
@@ -540,10 +530,10 @@ export const DriverView = () => {
         return;
       }
 
-      simTimerRef.current = setTimeout(runNextStep, 1000);
+      simTimerRef.current = setTimeout(runNextStep, 950);
     };
 
-    simTimerRef.current = setTimeout(runNextStep, 1000);
+    simTimerRef.current = setTimeout(runNextStep, 950);
   };
 
   const restartSimulation = (explicitOrder = null) => {
