@@ -10,6 +10,8 @@ import L from 'leaflet';
 import {
   WAREHOUSE,
   fetchStreetRoutePoints,
+  fetchFastestStreetRoute,
+  getMinDistanceToRouteMeters,
   samplePathPoints,
   useUnifiedRoute,
   UnifiedRouteLayer
@@ -177,6 +179,8 @@ export const DriverView = () => {
   const [simRoutePath, setSimRoutePath] = useState([]); // [{ lat, lng }]
   const [simActiveOrder, setSimActiveOrder] = useState(null);
   const [selectedSimOrderId, setSelectedSimOrderId] = useState('');
+  const [detourBanner, setDetourBanner] = useState(null); // { status: 'recalculating' | 'recalculated', distanceOffMeters, durationSec, distanceMeters }
+  const [lastSimHadDetour, setLastSimHadDetour] = useState(false);
   const [geofenceAlertOrder, setGeofenceAlertOrder] = useState(null);
   const [kycModalMode, setKycModalMode] = useState(null); // 'selfie' | 'document_front' | 'document_back'
   const [kycUploadData, setKycUploadData] = useState({ selfie: '', docFront: '', docBack: '' });
@@ -185,6 +189,7 @@ export const DriverView = () => {
   const kycStatus = user?.kyc_status || 'UNVERIFIED';
   const isKycVerified = kycStatus === 'VERIFIED';
   const simModeRef = useRef(false); // Bloquea GPS real tanto en ejecución como al llegar a destino
+  const simRunIdRef = useRef(0);
   const simOriginRef = useRef({ lat: WAREHOUSE.lat, lng: WAREHOUSE.lng });
   const simTimerRef = useRef(null);
   const simStepRef = useRef(0);
@@ -387,7 +392,7 @@ export const DriverView = () => {
     } catch (_) { }
   };
 
-  const startSimulation = async (explicitOrder = null) => {
+  const startSimulation = async (explicitOrder = null, { simulateDetour = false } = {}) => {
     if (disputeWarning) {
       alert('Acción restringida: Tienes un pedido en disputa pericial. El modo simulación está inhabilitado por auditoría de despacho central para garantizar tu retorno con GPS real.');
       return;
@@ -406,77 +411,140 @@ export const DriverView = () => {
     }
 
     if (simTimerRef.current) {
-      clearInterval(simTimerRef.current);
+      clearTimeout(simTimerRef.current);
       simTimerRef.current = null;
     }
 
+    simRunIdRef.current += 1;
+    const currentRunId = simRunIdRef.current;
+
     setSelectedSimOrderId(resolvedOrder.id);
     setSimActiveOrder(resolvedOrder);
+    setDetourBanner(null);
+    setLastSimHadDetour(simulateDetour);
     setSimPreparing(true);
     simModeRef.current = true;
     simOriginRef.current = { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng };
 
     const dest = { lat: Number(resolvedOrder.dest_lat), lng: Number(resolvedOrder.dest_lng) };
     const streetPoints = await fetchStreetRoutePoints([WAREHOUSE, dest]);
-    const waypoints = samplePathPoints(streetPoints, WAREHOUSE, dest, 22);
-    const syncedRoadPath = streetPoints.length > 2 ? streetPoints : waypoints;
+    if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
+
+    let queue = samplePathPoints(streetPoints, WAREHOUSE, dest, 22);
+    const initialRoadPath = streetPoints.length > 2 ? streetPoints : queue;
 
     setSimPreparing(false);
-
-    if (!simModeRef.current) return; // Por si el usuario canceló mientras consultaba OSRM
-
-    setSimRoutePath(syncedRoadPath);
-    // Sincronizar la misma polilínea exacta hacia Admin y Cliente
+    setSimRoutePath(initialRoadPath);
     sendDriverRoute({
       driver_id: driverId,
       order_id: resolvedOrder.id,
       tracking_number: resolvedOrder.tracking_number,
-      route_path: syncedRoadPath
+      route_path: initialRoadPath
     });
 
-    simStepRef.current = 1;
     setSimRunning(true);
     setSimCompleted(false);
-    setStatusMessage(`Simulando ruta desde Almacén Central hacia ${resolvedOrder.tracking_number} (${resolvedOrder.client_name}).`);
+    setStatusMessage(
+      simulateDetour
+        ? `Simulación de desvío iniciada hacia ${resolvedOrder.tracking_number} — El vehículo saldrá de la ruta para demostrar recálculo.`
+        : `Simulando ruta desde Almacén Central hacia ${resolvedOrder.tracking_number} (${resolvedOrder.client_name}).`
+    );
 
-    // Posicionar y emitir inmediatamente el punto de partida exacto (Almacén Central)
-    await emitSimPing(waypoints[0]);
+    // Emitir punto de partida exacto (Almacén Central)
+    await emitSimPing(queue[0]);
 
-    simTimerRef.current = setInterval(async () => {
-      const idx = simStepRef.current;
-      if (idx >= waypoints.length) {
-        clearInterval(simTimerRef.current);
-        simTimerRef.current = null;
-        // Mantener simModeRef.current = true para que el GPS físico no teletransporte al conductor fuera del destino
+    let stepIdx = 1;
+    let detourExecuted = false;
+    const detourTriggerIdx = Math.max(3, Math.floor(queue.length * 0.35));
+
+    const runNextStep = async () => {
+      if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
+
+      // Inyectar desvío intencional fuera de ruta y disparar recálculo de la ruta más rápida
+      if (simulateDetour && !detourExecuted && stepIdx >= detourTriggerIdx && stepIdx < queue.length - 2) {
+        detourExecuted = true;
+        const currentWp = queue[stepIdx - 1] || queue[0];
+        // Calcular vector perpendicular (~320 metros fuera de la ruta original)
+        const dLat = dest.lat - currentWp.lat;
+        const dLng = dest.lng - currentWp.lng;
+        const norm = Math.sqrt(dLat * dLat + dLng * dLng) || 0.001;
+        const perpLat = (-dLng / norm) * 0.0031;
+        const perpLng = (dLat / norm) * 0.0031;
+        const offRoutePoint = {
+          lat: Number((currentWp.lat + perpLat).toFixed(6)),
+          lng: Number((currentWp.lng + perpLng).toFixed(6))
+        };
+
+        await emitSimPing(offRoutePoint);
+        const offMeters = getMinDistanceToRouteMeters(offRoutePoint, initialRoadPath);
+
+        if (offMeters > 80) {
+          setDetourBanner({ status: 'recalculating', distanceOffMeters: offMeters });
+          setStatusMessage(`Desvío detectado (${offMeters}m fuera de la ruta). Recalculando la vía más rápida al destino...`);
+
+          // Pausa breve visible para mostrar el desvío antes de recalcular
+          await new Promise((r) => setTimeout(r, 950));
+          if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
+
+          const fastest = await fetchFastestStreetRoute(offRoutePoint, dest);
+          if (simRunIdRef.current !== currentRunId || !simModeRef.current) return;
+
+          const newRoadPath = fastest.points.length > 1 ? fastest.points : [offRoutePoint, dest];
+          setSimRoutePath(newRoadPath);
+          sendDriverRoute({
+            driver_id: driverId,
+            order_id: resolvedOrder.id,
+            tracking_number: resolvedOrder.tracking_number,
+            route_path: newRoadPath
+          });
+
+          setDetourBanner({
+            status: 'recalculated',
+            distanceOffMeters: offMeters,
+            durationSec: fastest.durationSec,
+            distanceMeters: fastest.distanceMeters
+          });
+          setStatusMessage(`Nueva ruta más rápida calculada (${(fastest.distanceMeters / 1000).toFixed(2)} km). Continuando hacia ${resolvedOrder.tracking_number}.`);
+
+          queue = samplePathPoints(newRoadPath, offRoutePoint, dest, 15).slice(1);
+          stepIdx = 0;
+        }
+      }
+
+      if (stepIdx >= queue.length) {
         setSimRunning(false);
         setSimCompleted(true);
-        const finalWp = waypoints[waypoints.length - 1];
+        const finalWp = queue[queue.length - 1] || dest;
         setStatusMessage(`Vehículo arribó a ${resolvedOrder.tracking_number} (${finalWp.lat.toFixed(5)}, ${finalWp.lng.toFixed(5)}). Geocerca autorizada (0m). Listo para firmar.`);
         return;
       }
 
-      const wp = waypoints[idx];
+      const wp = queue[stepIdx];
       await emitSimPing(wp);
-      simStepRef.current += 1;
+      stepIdx += 1;
 
-      if (simStepRef.current >= waypoints.length) {
-        clearInterval(simTimerRef.current);
-        simTimerRef.current = null;
+      if (stepIdx >= queue.length) {
         setSimRunning(false);
         setSimCompleted(true);
         setStatusMessage(`Vehículo arribó a ${resolvedOrder.tracking_number} (${wp.lat.toFixed(5)}, ${wp.lng.toFixed(5)}). Geocerca autorizada (0m). Listo para firmar.`);
+        return;
       }
-    }, 1100);
+
+      simTimerRef.current = setTimeout(runNextStep, 1050);
+    };
+
+    simTimerRef.current = setTimeout(runNextStep, 1050);
   };
 
   const restartSimulation = (explicitOrder = null) => {
     setSimCompleted(false);
-    startSimulation(explicitOrder || simActiveOrder);
+    startSimulation(explicitOrder || simActiveOrder, { simulateDetour: lastSimHadDetour });
   };
 
   const stopSimulation = () => {
+    simRunIdRef.current += 1;
     if (simTimerRef.current) {
-      clearInterval(simTimerRef.current);
+      clearTimeout(simTimerRef.current);
       simTimerRef.current = null;
     }
     simModeRef.current = false;
@@ -486,6 +554,7 @@ export const DriverView = () => {
     setSimPosition(null);
     setSimRoutePath([]);
     setSimActiveOrder(null);
+    setDetourBanner(null);
     sendDriverRoute({ driver_id: driverId, route_path: [] });
 
     if (lastCoordsRef.current) {
@@ -501,7 +570,8 @@ export const DriverView = () => {
 
   // Cleanup al desmontar
   useEffect(() => () => {
-    if (simTimerRef.current) clearInterval(simTimerRef.current);
+    simRunIdRef.current += 1;
+    if (simTimerRef.current) clearTimeout(simTimerRef.current);
   }, []);
 
   // Reclamar paquete libre para la ruta (bloqueado hasta aprobación KYC por Administrador)
@@ -1160,11 +1230,20 @@ export const DriverView = () => {
                       <>
                         <button
                           type="button"
-                          onClick={() => startSimulation()}
-                          className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition"
+                          onClick={() => startSimulation(null, { simulateDetour: false })}
+                          className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition"
                         >
                           <Play className="w-3.5 h-3.5" />
                           <span>Simular Recorrido</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => startSimulation(null, { simulateDetour: true })}
+                          className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition"
+                          title="Simula que el repartidor se sale de la ruta y recalcula la vía más rápida automáticamente"
+                        >
+                          <Navigation className="w-3.5 h-3.5" />
+                          <span>Simular Desvío + Recálculo</span>
                         </button>
                         {simPosition && (
                           <button
@@ -1187,6 +1266,23 @@ export const DriverView = () => {
             </div>
           )}
         </div>
+
+        {detourBanner && (
+          <div
+            className={`flex items-center gap-2 text-xs p-3 rounded-xl border font-semibold ${
+              detourBanner.status === 'recalculating'
+                ? 'bg-amber-50 border-amber-300 text-amber-900 animate-pulse'
+                : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+            }`}
+          >
+            <AlertTriangle className={`w-4 h-4 shrink-0 ${detourBanner.status === 'recalculating' ? 'text-amber-600' : 'text-indigo-600'}`} />
+            <span>
+              {detourBanner.status === 'recalculating'
+                ? `¡Desvío detectado (${detourBanner.distanceOffMeters}m fuera de la ruta)! Calculando automáticamente la próxima ruta más rápida...`
+                : `Ruta recalculada tras desvío (${detourBanner.distanceOffMeters}m): nuevo trayecto más rápido (${(detourBanner.distanceMeters / 1000).toFixed(2)} km${detourBanner.durationSec ? ` · ~${Math.max(1, Math.round(detourBanner.durationSec / 60))} min` : ''}) sincronizado en Driver, Admin y Cliente.`}
+            </span>
+          </div>
+        )}
 
         {simRunning && simActiveOrder && (
           <div className="flex items-center gap-2 text-xs text-blue-800 bg-blue-50 border border-blue-200 p-2.5 rounded-xl">

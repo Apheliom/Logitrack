@@ -274,3 +274,16 @@ logitrack/
 * **Bloqueo Estricto de Toma de Pedidos por KYC (`orderController.js`, `authController.js`, `DriverView.jsx`):**
   * `claimOrder` verifica en base de datos `drivers.kyc_status === 'VERIFIED'` devolviendo `403 Forbidden` mientras esté `PENDING`, `UNVERIFIED` o `REJECTED`.
   * `DriverView.jsx` escucha `driver:kyc_updated`, refresca el perfil desde `/auth/me`, bloquea el botón de toma de pedidos y habilita captura/reenvío de selfie y cédula hasta que Despacho Central certifique el expediente.
+
+---
+
+## 19. Visibilidad Continua de Ruta en Cliente, Simulación de Desvío + Recálculo Rápido, Foto Completa y Dirección Solo Automática
+* **Trayectoria Azul Garantizada en Cliente (`PublicTrackingPage.jsx` y `SocketContext.jsx`):**
+  * `SocketContext` expone `socketInstance` reactivo por estado evitando suscripciones perdidas al montar la vista pública, y `PublicTrackingPage.jsx` toma `WAREHOUSE` como origen previsto cuando el repartidor aún no emite coordenadas (`[currentDriverCoords || WAREHOUSE, dest]`).
+* **Simulación de Desvío y Recálculo de Ruta Más Rápida (`routeUtils.jsx` y `DriverView.jsx`):**
+  * Se implementaron `calculateDistanceMeters`, `getMinDistanceToRouteMeters` y `fetchFastestStreetRoute` (consulta OSRM con `alternatives=true` ordenando por menor duración).
+  * El nuevo botón **Simular Desvío + Recálculo** desvía el vehículo ~320 m fuera de la ruta al 35% del trayecto, detecta la salida (> 80 m), calcula la vía más rápida desde el punto desviado y sincroniza el nuevo trazado en vivo hacia Admin y Cliente.
+* **Ficha de Producto con Imagen Completa (`ProductDetailModal.jsx`):**
+  * Reemplazo de `object-cover` por `object-contain` en marco centrado para mostrar el 100% de la fotografía sin recortes.
+* **Checkout sin Escritura Manual de Dirección (`CustomerStorePage.jsx`):**
+  * El campo de dirección es estrictamente `readOnly`, retirando atajos fijos; se rellena únicamente presionando **Obtener Ubicación Automática** (GPS + geocodificación inversa Nominatim) o pegando un enlace/coordenadas de Google Maps.

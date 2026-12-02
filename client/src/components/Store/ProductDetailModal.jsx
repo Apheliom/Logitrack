@@ -45,12 +45,12 @@ export const ProductDetailModal = ({
         className="bg-white border border-slate-200 rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl grid grid-cols-1 md:grid-cols-2 animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Columna Izquierda: Imagen */}
-        <div className="relative h-64 md:h-auto min-h-[260px] bg-slate-100">
+        {/* Columna Izquierda: Imagen completa sin recortes */}
+        <div className="relative h-72 md:h-auto min-h-[280px] max-h-[380px] bg-slate-50 border-b md:border-b-0 md:border-r border-slate-100 flex items-center justify-center p-4">
           <img
             src={product.image_url || product.image}
             alt={product.name}
-            className="w-full h-full object-cover"
+            className="max-h-full max-w-full w-auto h-auto object-contain rounded-xl shadow-2xs"
           />
           <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-xs px-3 py-1 rounded-full text-[11px] font-bold text-slate-800 border border-slate-200 flex items-center gap-1.5 shadow-xs">
             <Tag className="w-3 h-3 text-blue-600" />

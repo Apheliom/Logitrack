@@ -5,7 +5,7 @@ import { useSocket } from '../context/SocketContext';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { LogiTrackLogo } from '../components/Brand/LogiTrackLogo';
-import { useUnifiedRoute, UnifiedRouteLayer } from '../utils/routeUtils';
+import { WAREHOUSE, useUnifiedRoute, UnifiedRouteLayer } from '../utils/routeUtils';
 import {
   Package,
   Truck,
@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 
 // Sincronizador dinámico del encuadre del mapa
-const MapBoundsUpdater = ({ destCoords, driverCoords }) => {
+const MapBoundsUpdater = ({ destCoords, driverCoords, routePositions }) => {
   const map = useMap();
   useEffect(() => {
     if (!map) return;
@@ -35,10 +35,13 @@ const MapBoundsUpdater = ({ destCoords, driverCoords }) => {
         [driverCoords.lat, driverCoords.lng]
       ]);
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
+    } else if (Array.isArray(routePositions) && routePositions.length > 1) {
+      const bounds = L.latLngBounds(routePositions);
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
     } else if (destCoords && destCoords.lat && destCoords.lng) {
       map.setView([destCoords.lat, destCoords.lng], 14);
     }
-  }, [map, destCoords?.lat, destCoords?.lng, driverCoords?.lat, driverCoords?.lng]);
+  }, [map, destCoords?.lat, destCoords?.lng, driverCoords?.lat, driverCoords?.lng, routePositions?.length]);
   return null;
 };
 
@@ -134,6 +137,7 @@ export const PublicTrackingPage = () => {
   useEffect(() => {
     if (trackingNumber) {
       setSearchCode(trackingNumber);
+      setSyncedRoutePath(null);
       fetchTracking(trackingNumber);
     }
     return () => {
@@ -142,6 +146,12 @@ export const PublicTrackingPage = () => {
       }
     };
   }, [trackingNumber]);
+
+  useEffect(() => {
+    if (socket && trackingNumber) {
+      subscribeToOrder(trackingNumber.trim());
+    }
+  }, [socket, trackingNumber]);
 
   useEffect(() => {
     if (socket) {
@@ -205,10 +215,11 @@ export const PublicTrackingPage = () => {
       : null
   );
 
-  // Ruta única unificada compartida con Repartidor y Admin
+  // Ruta única unificada compartida con Repartidor y Admin (visible siempre desde chofer o Almacén Central)
+  const routeOriginForClient = currentDriverCoords || WAREHOUSE;
   const unifiedClientRoute = useUnifiedRoute(
-    currentDriverCoords && order?.dest_lat && order?.dest_lng
-      ? [currentDriverCoords, { lat: Number(order.dest_lat), lng: Number(order.dest_lng) }]
+    order?.dest_lat && order?.dest_lng
+      ? [routeOriginForClient, { lat: Number(order.dest_lat), lng: Number(order.dest_lng) }]
       : [],
     routeOverride
   );
@@ -496,10 +507,11 @@ export const PublicTrackingPage = () => {
                     maxZoom={19}
                   />
 
-                  {/* Auto-encuadre dinámico para mantener ambos puntos visibles conforme se mueve el repartidor */}
+                  {/* Auto-encuadre dinámico para mantener ambos puntos o la ruta prevista visibles */}
                   <MapBoundsUpdater
                     destCoords={{ lat: Number(order.dest_lat), lng: Number(order.dest_lng) }}
                     driverCoords={currentDriverCoords}
+                    routePositions={unifiedClientRoute}
                   />
 
                   {/* Polilínea de Ruta Unificada (Misma geometría vial / simulación que Repartidor y Admin) */}

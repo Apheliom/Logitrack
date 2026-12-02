@@ -48,13 +48,13 @@ export const CustomerStorePage = () => {
   const [catalogStats, setCatalogStats] = useState(null);
   const [gmapStatus, setGmapStatus] = useState(false);
 
-  // Formulario del cliente con auto-completado si está autenticado
+  // Formulario del cliente (dirección bloqueada: solo desde ubicación automática o enlace Maps)
   const [customerData, setCustomerData] = useState({
     client_name: user?.full_name || '',
     client_phone: user?.phone || '+58 414 456 7890',
-    delivery_address: 'Av. La Mata c/ Calle 9, Cabudare Centro',
-    dest_lat: '10.0350',
-    dest_lng: '-69.2680',
+    delivery_address: '',
+    dest_lat: '',
+    dest_lng: '',
     priority: 'NORMAL'
   });
 
@@ -258,7 +258,7 @@ export const CustomerStorePage = () => {
     }
   };
 
-  // Geolocation API para obtener coordenadas reales del dispositivo
+  // Geolocation API + Geocodificación inversa automática para rellenar dirección sin escritura manual
   const handleDetectGPS = () => {
     if (!navigator.geolocation) {
       alert('Tu navegador no admite geolocalización.');
@@ -266,22 +266,43 @@ export const CustomerStorePage = () => {
     }
     setLocatingGps(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
         const { latitude, longitude } = pos.coords;
+        const latStr = latitude.toFixed(6);
+        const lngStr = longitude.toFixed(6);
+        let resolvedAddress = `Ubicación Verificada (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`;
+
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 2500);
+          const geoRes = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=17&addressdetails=1`,
+            { signal: controller.signal }
+          );
+          clearTimeout(timer);
+          if (geoRes.ok) {
+            const geoJson = await geoRes.json();
+            if (geoJson?.display_name) {
+              resolvedAddress = geoJson.display_name.split(',').slice(0, 3).join(',').trim();
+            }
+          }
+        } catch (_) {}
+
         setCustomerData((prev) => ({
           ...prev,
-          dest_lat: latitude.toFixed(6),
-          dest_lng: longitude.toFixed(6),
-          delivery_address: `Ubicación GPS Actual (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`
+          dest_lat: latStr,
+          dest_lng: lngStr,
+          delivery_address: resolvedAddress
         }));
+        setGmapStatus(true);
         setLocatingGps(false);
       },
       (err) => {
         console.warn('GPS Error:', err.message);
-        alert('No se pudo acceder al GPS. Usando ubicación predeterminada.');
+        alert('No se pudo obtener tu ubicación automática. Activa el GPS o pega un enlace/coordenadas de Google Maps.');
         setLocatingGps(false);
       },
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
@@ -312,21 +333,12 @@ export const CustomerStorePage = () => {
         ...prev,
         dest_lat: lat.toFixed(6),
         dest_lng: lng.toFixed(6),
-        delivery_address: prev.delivery_address || `Ubicación Google Maps (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+        delivery_address: `Pin Google Maps Verificado (${lat.toFixed(5)}, ${lng.toFixed(5)})`
       }));
       setGmapStatus(true);
     } else {
       setGmapStatus(false);
     }
-  };
-
-  const setPresetAddress = (address, lat, lng) => {
-    setCustomerData((prev) => ({
-      ...prev,
-      delivery_address: address,
-      dest_lat: lat.toString(),
-      dest_lng: lng.toString()
-    }));
   };
 
   const handlePlaceOrder = async (e) => {
@@ -664,114 +676,59 @@ export const CustomerStorePage = () => {
                 </div>
               </div>
 
-              {/* Delivery Address + GPS Button */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Dirección de Entrega *
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleDetectGPS}
-                    disabled={locatingGps}
-                    className="flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200/80 transition"
-                  >
-                    <Crosshair className={`w-3.5 h-3.5 ${locatingGps ? 'animate-spin' : ''}`} />
-                    <span>{locatingGps ? 'Obteniendo GPS...' : 'Usar mi ubicación GPS'}</span>
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  required
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:border-blue-500"
-                  value={customerData.delivery_address}
-                  onChange={(e) => setCustomerData({ ...customerData, delivery_address: e.target.value })}
-                />
-              </div>
-
-              {/* Traductor de Enlace o Pin de Google Maps */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+              {/* Ubicación Automática (Sin escritura manual de dirección) */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                    <span>Pegar Enlace o Pin de Google Maps</span>
+                    <span>Ubicación Exacta de Entrega *</span>
                   </label>
-                  {gmapStatus && (
-                    <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                      Coordenadas detectadas
+                  {customerData.dest_lat && customerData.dest_lng && (
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                      Ubicación validada
                     </span>
                   )}
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!navigator.geolocation) {
-                      alert('Tu navegador no cuenta con sensor de geolocalización.');
-                      return;
-                    }
-                    navigator.geolocation.getCurrentPosition(
-                      (pos) => {
-                        const lat = pos.coords.latitude;
-                        const lng = pos.coords.longitude;
-                        setCustomerData((prev) => ({
-                          ...prev,
-                          dest_lat: lat.toFixed(6),
-                          dest_lng: lng.toFixed(6),
-                          delivery_address: prev.delivery_address || `Mi Ubicación GPS Actual (${lat.toFixed(4)}, ${lng.toFixed(4)})`
-                        }));
-                        setGmapStatus(true);
-                      },
-                      (err) => {
-                        alert('No se pudo adquirir GPS: ' + err.message);
-                      },
-                      { enableHighAccuracy: true, timeout: 10000 }
-                    );
-                  }}
-                  className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold transition shadow-xs"
+                  onClick={handleDetectGPS}
+                  disabled={locatingGps}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-60"
                 >
-                  <Navigation className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Capturar mi ubicación actual (GPS del teléfono)</span>
+                  <Navigation className={`w-4 h-4 ${locatingGps ? 'animate-spin' : ''}`} />
+                  <span>{locatingGps ? 'Obteniendo ubicación exacta...' : 'Obtener Ubicación Automática'}</span>
                 </button>
-                <input
-                  type="text"
-                  placeholder="https://maps.google.com/... o 10.0512, -69.3241"
-                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-900 text-xs focus:ring-1 focus:ring-blue-500 focus:outline-none placeholder:text-slate-400 font-mono"
-                  onChange={handleGoogleMapsInputChange}
-                />
-                <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
-                  <span>Lat Destino: {customerData.dest_lat || '---'}</span>
-                  <span>Lng Destino: {customerData.dest_lng || '---'}</span>
-                </div>
-              </div>
 
-              {/* Presets */}
-              <div>
-                <span className="block text-[11px] font-semibold text-slate-400 mb-1">
-                  Puntos de entrega rápidos:
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setPresetAddress('Av. La Mata c/ Calle 9, Cabudare Centro', 10.0350, -69.2680)}
-                    className="px-2 py-1 text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-200 transition"
-                  >
-                    Av. La Mata
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPresetAddress('Av. Intercomunal Cabudare-Barquisimeto, Sector La Mora', 10.0420, -69.2740)}
-                    className="px-2 py-1 text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-200 transition"
-                  >
-                    Av. Intercomunal
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPresetAddress('Urb. Valle Hondo, Calle 3, Cabudare', 10.0460, -69.2810)}
-                    className="px-2 py-1 text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-200 transition"
-                  >
-                    Valle Hondo
-                  </button>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Dirección Rellenada Automáticamente (Solo Lectura)
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    required
+                    placeholder="Pulsa el botón superior para rellenar tu ubicación"
+                    className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-slate-700 text-xs font-medium cursor-not-allowed focus:outline-none"
+                    value={customerData.delivery_address}
+                  />
+                </div>
+
+                <div className="pt-1">
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                    O pega un enlace / coordenadas de Google Maps:
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="https://maps.google.com/... o 10.0512, -69.3241"
+                    className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-900 text-xs focus:ring-1 focus:ring-blue-500 focus:outline-none placeholder:text-slate-400 font-mono"
+                    onChange={handleGoogleMapsInputChange}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono pt-0.5">
+                  <span>Lat: {customerData.dest_lat || 'Pendiente'}</span>
+                  <span>Lng: {customerData.dest_lng || 'Pendiente'}</span>
                 </div>
               </div>
 
@@ -801,7 +758,7 @@ export const CustomerStorePage = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={loading || totalItems === 0}
+                  disabled={loading || totalItems === 0 || !customerData.dest_lat || !customerData.dest_lng || !customerData.delivery_address}
                   className="flex items-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition disabled:opacity-50"
                 >
                   <span>{loading ? 'Confirmando...' : 'Confirmar Pedido y Rastrear'}</span>

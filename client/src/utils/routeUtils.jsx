@@ -31,6 +31,82 @@ export const normalizeRoutePositions = (pts) => {
     .map((p) => [p.lat, p.lng]);
 };
 
+// Distancia ortodrómica en metros entre dos coordenadas
+export const calculateDistanceMeters = (p1, p2) => {
+  const a = normalizePoint(p1);
+  const b = normalizePoint(p2);
+  if (!a || !b) return 999999;
+  const R = 6371e3;
+  const phi1 = (a.lat * Math.PI) / 180;
+  const phi2 = (b.lat * Math.PI) / 180;
+  const dPhi = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLambda = ((b.lng - a.lng) * Math.PI) / 180;
+  const h =
+    Math.sin(dPhi / 2) * Math.sin(dPhi / 2) +
+    Math.cos(phi1) * Math.cos(phi2) * Math.sin(dLambda / 2) * Math.sin(dLambda / 2);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)));
+};
+
+// Distancia mínima en metros desde un punto actual hasta la ruta marcada
+export const getMinDistanceToRouteMeters = (point, routePoints = []) => {
+  const pt = normalizePoint(point);
+  if (!pt || !Array.isArray(routePoints) || routePoints.length === 0) return 0;
+  let minMeters = Infinity;
+  for (const raw of routePoints) {
+    const d = calculateDistanceMeters(pt, raw);
+    if (d < minMeters) minMeters = d;
+  }
+  return minMeters === Infinity ? 0 : minMeters;
+};
+
+/**
+ * Calcula la ruta vial más rápida (menor duración) desde un punto arbitrario hasta el destino,
+ * evaluando rutas alternativas de OSRM y retornando su geometría, duración y distancia.
+ */
+export const fetchFastestStreetRoute = async (origin, dest, { timeoutMs = 3500 } = {}) => {
+  const o = normalizePoint(origin);
+  const d = normalizePoint(dest);
+  if (!o || !d) return { points: [], durationSec: 0, distanceMeters: 0 };
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const url = `https://router.project-osrm.org/route/v1/driving/${o.lng},${o.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&alternatives=true`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeoutId);
+
+    if (res.ok) {
+      const data = await res.json();
+      const routes = Array.isArray(data?.routes) ? data.routes : [];
+      if (routes.length > 0) {
+        // Seleccionar explícitamente la ruta de menor duración estimada (más rápida)
+        const fastest = [...routes].sort((a, b) => (a.duration || 0) - (b.duration || 0))[0];
+        const coords = fastest?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length >= 2) {
+          const path = coords.map(([lng, lat]) => ({
+            lat: Number(Number(lat).toFixed(6)),
+            lng: Number(Number(lng).toFixed(6))
+          }));
+          path[0] = { ...o };
+          path[path.length - 1] = { ...d };
+          return {
+            points: path,
+            durationSec: Math.round(fastest.duration || 0),
+            distanceMeters: Math.round(fastest.distance || calculateDistanceMeters(o, d))
+          };
+        }
+      }
+    }
+  } catch (_) {}
+
+  const fallback = buildLinearWaypoints(o, d, 14);
+  return {
+    points: fallback,
+    durationSec: 0,
+    distanceMeters: calculateDistanceMeters(o, d)
+  };
+};
+
 export const buildLinearWaypoints = (origin, dest, stepsCount = 18) => {
   const o = normalizePoint(origin);
   const d = normalizePoint(dest);

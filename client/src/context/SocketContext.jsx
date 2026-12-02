@@ -7,6 +7,7 @@ const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || (typeof window !== 'undefi
 
 export const SocketProvider = ({ children }) => {
   const [isConnected, setIsConnected] = useState(false);
+  const [socketInstance, setSocketInstance] = useState(null);
   const [driverLocations, setDriverLocations] = useState({});
   const [driverRoutes, setDriverRoutes] = useState({});
   const socketRef = useRef(null);
@@ -19,6 +20,7 @@ export const SocketProvider = ({ children }) => {
     });
 
     socketRef.current = socket;
+    setSocketInstance(socket);
 
     socket.on('connect', () => {
       console.log('[WebSocket] Conectado al servidor de telemetría.');
@@ -101,7 +103,7 @@ export const SocketProvider = ({ children }) => {
   return (
     <SocketContext.Provider
       value={{
-        socket: socketRef.current,
+        socket: socketInstance,
         isConnected,
         driverLocations,
         driverRoutes,
