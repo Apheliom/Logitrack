@@ -73,23 +73,28 @@ const register = async (req, res) => {
 
       const newUser = userInsert.rows[0];
 
+      let createdDriverId = null;
       // Si el rol es DRIVER, registrar automáticamente en la tabla drivers
       if (assignedRole === 'DRIVER') {
-        await client.query(
+        const driverInsertRes = await client.query(
           `INSERT INTO drivers (user_id, vehicle_type, license_plate, current_lat, current_lng, is_available, status, kyc_status, kyc_document_front, kyc_document_back, kyc_selfie, kyc_submitted_at)
-           VALUES ($1, $2, $3, $4, $5, true, 'IDLE', $6, $7, $8, $9, CASE WHEN $6 = 'PENDING' THEN NOW() ELSE NULL END)`,
+           VALUES ($1, $2, $3, $4, $5, true, 'IDLE', $6, $7, $8, $9, CASE WHEN $6 = 'PENDING' THEN NOW() ELSE NULL END)
+           RETURNING id`,
           [
             newUser.id,
             vehicle_type,
             license_plate || 'SIN-PLACA',
-            10.0305,
-            -69.2635,
+            null,
+            null,
             kycStatus,
             kyc_document_front || null,
             kyc_document_back || null,
             kyc_selfie || null
           ]
         );
+        if (driverInsertRes.rows.length > 0) {
+          createdDriverId = driverInsertRes.rows[0].id;
+        }
       }
 
       // Notificación automática al administrador si se adjuntó KYC
@@ -103,13 +108,19 @@ const register = async (req, res) => {
 
       await client.query('COMMIT');
 
+      const userResponse = {
+        ...newUser,
+        driver_id: createdDriverId
+      };
+
       // Generar JWT
       const token = jwt.sign(
         {
           id: newUser.id,
           email: newUser.email,
           role: newUser.role,
-          full_name: newUser.full_name
+          full_name: newUser.full_name,
+          driver_id: createdDriverId
         },
         process.env.JWT_SECRET || 'fallback_secret_key',
         { expiresIn: process.env.JWT_EXPIRES_IN || '24h' }
@@ -119,7 +130,7 @@ const register = async (req, res) => {
         success: true,
         message: 'Usuario registrado exitosamente.',
         token,
-        user: newUser
+        user: userResponse
       });
     } catch (err) {
       await client.query('ROLLBACK');

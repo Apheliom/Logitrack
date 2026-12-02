@@ -73,6 +73,13 @@ export const AdminDashboard = () => {
       socket.on('order:created',  o => setOrders(p => [o, ...p]));
       socket.on('order:updated',  o => setOrders(p => p.map(x => x.id === o.id ? { ...x, ...o } : x)));
       socket.on('route:generated', ({ route }) => setActiveRoute(route));
+      socket.on('telemetry:driver_location', (data) => {
+        setDrivers(prev => prev.map(d =>
+          d.id === data.driver_id
+            ? { ...d, current_lat: data.lat, current_lng: data.lng, status: data.status || d.status }
+            : d
+        ));
+      });
       socket.on('alert:delivery_dispute', (alertData) => {
         setDisputeAlerts(prev => [alertData, ...prev.filter(a => a.order_id !== alertData.order_id)]);
       });
@@ -281,9 +288,10 @@ export const AdminDashboard = () => {
           <p className="text-sm text-ink-tertiary mt-0.5">Monitoreo en tiempo real · Optimización 2-opt</p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={toggleSim} className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium border transition ${simRunning ? 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100' : 'bg-white border-surface-3 text-ink-secondary hover:bg-surface-2'}`}>
-            {simRunning ? <><Square className="w-3.5 h-3.5 fill-current" /> Detener simulación</> : <><Play className="w-3.5 h-3.5 fill-current" /> Simular GPS</>}
-          </button>
+          <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-2xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>GPS de Flota en Vivo</span>
+          </div>
           <button onClick={() => setModalOpen(true)} className="flex items-center gap-1.5 px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-sm font-medium shadow-sm transition">
             <Plus className="w-4 h-4" strokeWidth={2} />
             Nueva entrega

@@ -199,7 +199,25 @@ const updateOrderStatus = async (req, res) => {
         ]
       );
 
-      const updatedOrder = updateResult.rows[0];
+      const rawOrder = updateResult.rows[0];
+
+      // Recuperar orden enriquecida con información del conductor asignado
+      const enrichedRes = await client.query(
+        `SELECT o.*,
+                d.id AS driver_id,
+                u.full_name AS driver_name,
+                u.phone AS driver_phone,
+                d.vehicle_type,
+                d.license_plate,
+                d.current_lat AS driver_lat,
+                d.current_lng AS driver_lng
+         FROM orders o
+         LEFT JOIN drivers d ON o.assigned_driver_id = d.id
+         LEFT JOIN users u ON d.user_id = u.id
+         WHERE o.id = $1`,
+        [id]
+      );
+      const updatedOrder = enrichedRes.rows[0] || rawOrder;
 
       // Registrar auditoría si hubo cambio de estado
       if (previousStatus !== newStatus) {
@@ -344,7 +362,25 @@ const claimOrder = async (req, res) => {
         [driverId, id]
       );
 
-      const updated = updateRes.rows[0];
+      const rawUpdated = updateRes.rows[0];
+
+      // Recuperar orden enriquecida con información del conductor asignado
+      const enrichedRes = await client.query(
+        `SELECT o.*,
+                d.id AS driver_id,
+                u.full_name AS driver_name,
+                u.phone AS driver_phone,
+                d.vehicle_type,
+                d.license_plate,
+                d.current_lat AS driver_lat,
+                d.current_lng AS driver_lng
+         FROM orders o
+         LEFT JOIN drivers d ON o.assigned_driver_id = d.id
+         LEFT JOIN users u ON d.user_id = u.id
+         WHERE o.id = $1`,
+        [id]
+      );
+      const updated = enrichedRes.rows[0] || rawUpdated;
 
       await client.query(
         `INSERT INTO order_status_logs (order_id, previous_status, new_status, changed_by, notes)
@@ -356,6 +392,7 @@ const claimOrder = async (req, res) => {
 
       if (req.app.get('io')) {
         req.app.get('io').emit('order:updated', updated);
+        req.app.get('io').to(`tracking_${updated.tracking_number}`).emit('tracking:order_update', updated);
       }
 
       return res.status(200).json({

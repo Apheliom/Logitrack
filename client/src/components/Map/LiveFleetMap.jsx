@@ -116,7 +116,7 @@ const createDepotMarker = () => {
 };
 
 // Controlador dinámico del encuadre y zoom del mapa
-const MapFocusController = ({ trailCoords, routePolyline, driverPoints }) => {
+const MapFocusController = ({ trailCoords, routePolyline, driverPoints, orderPoints }) => {
   const map = useMap();
   useEffect(() => {
     if (!map) return;
@@ -127,18 +127,20 @@ const MapFocusController = ({ trailCoords, routePolyline, driverPoints }) => {
         const bounds = L.latLngBounds(trailCoords);
         map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16, animate: true });
       }
+    } else if (driverPoints && driverPoints.length > 0) {
+      // Prioridad: encuadrar a los conductores reales y sus destinos
+      const combined = [...driverPoints, ...(orderPoints || [])];
+      if (combined.length === 1) {
+        map.setView(combined[0], 15, { animate: true });
+      } else {
+        const bounds = L.latLngBounds(combined);
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16, animate: true });
+      }
     } else if (routePolyline && routePolyline.length > 1) {
       const bounds = L.latLngBounds(routePolyline);
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15, animate: true });
-    } else if (driverPoints && driverPoints.length > 0) {
-      if (driverPoints.length === 1) {
-        map.setView(driverPoints[0], 15, { animate: true });
-      } else {
-        const bounds = L.latLngBounds(driverPoints);
-        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15, animate: true });
-      }
     }
-  }, [map, trailCoords, routePolyline, driverPoints]);
+  }, [map, trailCoords, routePolyline, JSON.stringify(driverPoints), JSON.stringify(orderPoints)]);
   return null;
 };
 
@@ -194,17 +196,17 @@ export const LiveFleetMap = ({
       }
     }
 
-    // Trazar conexión secuencial desde el Almacén -> Choferes activos -> Paradas
-    const stops = [depotCoords];
+    // Trazar conexión secuencial desde los choferes activos hacia sus paradas asignadas
+    const stops = [];
 
     for (const o of activeOrders) {
       if (o.assigned_driver_id) {
         const live = driverLocations[o.assigned_driver_id];
         const driverObj = drivers.find(d => d.id === o.assigned_driver_id);
-        const dLat = live?.lat || driverObj?.current_lat;
-        const dLng = live?.lng || driverObj?.current_lng;
+        const dLat = live?.lat ? Number(live.lat) : (driverObj?.current_lat ? Number(driverObj.current_lat) : null);
+        const dLng = live?.lng ? Number(live.lng) : (driverObj?.current_lng ? Number(driverObj.current_lng) : null);
         if (dLat && dLng) {
-          stops.push([Number(dLat), Number(dLng)]);
+          stops.push([dLat, dLng]);
         }
       }
       stops.push([Number(o.dest_lat), Number(o.dest_lng)]);
@@ -234,6 +236,15 @@ export const LiveFleetMap = ({
 
   return (
     <div className="w-full h-[520px] rounded-2xl overflow-hidden border border-slate-200/80 shadow-sm bg-white relative">
+      {/* Banner flotante de Telemetría Real */}
+      <div className="absolute top-3 right-3 z-[400] bg-white/95 backdrop-blur-xs border border-slate-200 shadow-md rounded-2xl px-3.5 py-2 flex items-center gap-2 text-xs">
+        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+        <div className="leading-tight">
+          <span className="font-bold text-slate-900 block">Telemetría GPS en Vivo</span>
+          <span className="text-[10px] text-slate-500 font-medium">Ubicación real de dispositivos móviles</span>
+        </div>
+      </div>
+
       <MapContainer
         center={center}
         zoom={zoom}
@@ -254,11 +265,14 @@ export const LiveFleetMap = ({
           driverPoints={drivers
             .map(d => {
               const live = driverLocations[d.id];
-              const lat = live ? live.lat : Number(d.current_lat);
-              const lng = live ? live.lng : Number(d.current_lng);
+              const lat = live?.lat ? Number(live.lat) : (d.current_lat ? Number(d.current_lat) : null);
+              const lng = live?.lng ? Number(live.lng) : (d.current_lng ? Number(d.current_lng) : null);
               return (!lat || !lng) ? null : [lat, lng];
             })
             .filter(Boolean)}
+          orderPoints={orders
+            .filter(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED')
+            .map(o => [Number(o.dest_lat), Number(o.dest_lng)])}
         />
 
         {/* Depósito Central */}
@@ -435,8 +449,8 @@ export const LiveFleetMap = ({
         {/* Marcadores de Repartidores en Vivo */}
         {drivers.map((driver) => {
           const liveLoc = driverLocations[driver.id];
-          const lat = liveLoc ? liveLoc.lat : Number(driver.current_lat);
-          const lng = liveLoc ? liveLoc.lng : Number(driver.current_lng);
+          const lat = liveLoc?.lat ? Number(liveLoc.lat) : (driver.current_lat ? Number(driver.current_lat) : null);
+          const lng = liveLoc?.lng ? Number(liveLoc.lng) : (driver.current_lng ? Number(driver.current_lng) : null);
 
           if (!lat || !lng) return null;
 
@@ -455,8 +469,12 @@ export const LiveFleetMap = ({
                   <div className="text-xs text-slate-600 mt-1">
                     Vehículo: {driver.vehicle_type} (Placa: {driver.license_plate || 'S/P'})
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-1 font-mono">
-                    Coords: {lat.toFixed(4)}, {lng.toFixed(4)}
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      GPS Móvil Real
+                    </span>
+                    <span className="font-mono text-slate-500">{lat.toFixed(5)}, {lng.toFixed(5)}</span>
                   </div>
                 </div>
               </Popup>

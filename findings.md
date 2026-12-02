@@ -224,3 +224,29 @@ logitrack/
   * En `DriverView.jsx`, se suprimió el enlace a `google.com/maps/dir/...`. La navegación hacia el almacén o destinos se visualiza como polilínea interactiva directamente en el mapa Leaflet embebido de la app.
 * **Traductor de Google Maps en Tienda (`CustomerStorePage.jsx`):**
   * Se incorporó un parser de enlaces y pines de Google Maps (`maps.google.com`, `goo.gl`, coordenadas `lat, lng`), traduciéndolos automáticamente a `dest_lat` y `dest_lng` para los pedidos.
+
+---
+
+## 15. Desacoplamiento de Coordenadas Estáticas y Propagación de Telemetría Real de Hardware
+* **Resolución de `driver_id` en Registro de Repartidores (`authController.js`):**
+  * `POST /api/auth/register` ahora extrae el `id` autogenerado de la tabla `drivers` y lo inyecta directamente en la respuesta y el token JWT (`driver_id`), garantizando que el terminal móvil emita telemetría bajo su identidad real en lugar de un UUID de prueba.
+* **Propagación Reactiva a Salas de Seguimiento de Clientes (`trackingSocket.js` y `orderController.js`):**
+  * Ante la recepción de `driver:send_gps`, el servidor consulta las órdenes activas del conductor y emite `tracking:driver_coords` directamente a las salas de Socket.io de cada pedido (`tracking_${trackingNumber}`), asegurando que el cliente vea la posición exacta de su repartidor sin recargar la página.
+  * Los métodos `claimOrder` y `updateOrderStatus` ahora recuperan la orden enriquecida con los datos del conductor (`driver_id`, `driver_lat`, `driver_lng`) antes de emitir los eventos WebSocket.
+* **Encuadre Dinámico del Despacho Central (`LiveFleetMap.jsx` y `AdminDashboard.jsx`):**
+  * Se desacopló el mapa administrativo del depósito fijo de Cabudare, permitiendo que `MapFocusController` centre y dimensione el mapa prioritariamente alrededor de las posiciones reales de los choferes conectados y sus órdenes pendientes.
+  * El popup y badge de cada repartidor exhiben sus coordenadas satelitales en vivo con la etiqueta `GPS Móvil Real`.
+  * Se removió el botón obsoleto de simulación artificial de servidor del panel de administración, reemplazándolo por un indicador de estado de telemetría de flota en tiempo real.
+* **Captura de Geolocalización Nativa en Tienda (`CustomerStorePage.jsx`):**
+  * Se integró el botón "Capturar mi ubicación actual (GPS del teléfono)", permitiendo al cliente fijar automáticamente sus coordenadas de campus universitario mediante la Web Geolocation API sin digitar valores manuales.
+
+---
+
+## 16. Simulador de Ruta Determinista por Calles (Almacén -> Pedido Seleccionado)
+* **Origen Fijo y Trazo Vial Real (`DriverView.jsx`):**
+  * `fetchSimWaypoints` fija siempre el origen en `WAREHOUSE` (`10.0305, -69.2635`) y el destino exacto en `(dest_lat, dest_lng)` del pedido seleccionado, consultando `router.project-osrm.org/route/v1/driving` (con respaldo de interpolación lineal exacta sin *jitter* matemático).
+  * La polilínea del mapa renderiza `simRoutePath` directamente para que el marcador avance estrictamente sobre el trazado visible.
+* **Selector de Pedido Específico:**
+  * Se integró un desplegable `<select>` (`selectedSimOrderId`) en la barra de simulación que permite elegir qué orden asignada del conductor simular.
+* **Bloqueo Persistente de GPS Físico (`simModeRef`):**
+  * `simModeRef.current` permanece activo tanto durante la marcha (`simRunning`) como al quedar estacionado en destino (`simCompleted`), evitando que `watchPosition`, `getCurrentPosition` o `keepAliveTimer` sobrescriban la ubicación simulada hasta que el usuario pulse "Volver a GPS Real".

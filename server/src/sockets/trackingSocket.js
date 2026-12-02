@@ -50,6 +50,20 @@ module.exports = (io) => {
             `INSERT INTO driver_location_history (driver_id, lat, lng) VALUES ($1, $2, $3)`,
             [data.driver_id, data.lat, data.lng]
           );
+
+          // Propagar coordenadas en tiempo real a las salas de tracking de los clientes
+          const activeOrdersRes = await db.query(
+            `SELECT tracking_number FROM orders WHERE assigned_driver_id = $1 AND status IN ('ASSIGNED', 'IN_TRANSIT')`,
+            [data.driver_id]
+          );
+          for (const row of activeOrdersRes.rows) {
+            io.to(`tracking_${row.tracking_number}`).emit('tracking:driver_coords', {
+              driver_id: data.driver_id,
+              lat: Number(data.lat),
+              lng: Number(data.lng),
+              timestamp: new Date().toISOString()
+            });
+          }
         } catch (_) {}
       }
     });

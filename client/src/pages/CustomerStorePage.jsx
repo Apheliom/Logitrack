@@ -18,7 +18,8 @@ import {
   Crosshair,
   Clock,
   Star,
-  Flame
+  Flame,
+  Navigation
 } from 'lucide-react';
 
 // Catálogo de productos con fotografías reales de alta calidad (CERO EMOJIS, insignias 100% dinámicas desde BD)
@@ -497,6 +498,37 @@ export const CustomerStorePage = () => {
                     </span>
                   )}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!navigator.geolocation) {
+                      alert('Tu navegador no cuenta con sensor de geolocalización.');
+                      return;
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        const lat = pos.coords.latitude;
+                        const lng = pos.coords.longitude;
+                        setCustomerData((prev) => ({
+                          ...prev,
+                          dest_lat: lat.toFixed(6),
+                          dest_lng: lng.toFixed(6),
+                          delivery_address: prev.delivery_address || `Mi Ubicación GPS Actual (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+                        }));
+                        setGmapStatus(true);
+                      },
+                      (err) => {
+                        alert('No se pudo adquirir GPS: ' + err.message);
+                      },
+                      { enableHighAccuracy: true, timeout: 10000 }
+                    );
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold transition shadow-xs"
+                >
+                  <Navigation className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Capturar mi ubicación actual (GPS del teléfono)</span>
+                </button>
                 <input
                   type="text"
                   placeholder="https://maps.google.com/... o 10.0512, -69.3241"

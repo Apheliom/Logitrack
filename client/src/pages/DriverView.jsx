@@ -78,11 +78,24 @@ const stopIcon = L.divIcon({
   popupAnchor: [0, -36]
 });
 
-// Ajusta el mapa para mostrar la posición actual del conductor y sus destinos
-const DriverMapBounds = ({ waypoints, currentCoords }) => {
+// Ajusta el mapa para mostrar la ruta simulada (Almacén -> Destino) o la posición actual y paradas
+const DriverMapBounds = ({ waypoints, currentCoords, simRoutePath, simOrderId }) => {
   const map = useMap();
+  const lastFitKeyRef = useRef('');
+
   useEffect(() => {
     if (!map) return;
+
+    if (simRoutePath && simRoutePath.length > 1) {
+      const fitKey = `sim-${simOrderId || 'order'}-${simRoutePath.length}`;
+      if (lastFitKeyRef.current !== fitKey) {
+        const bounds = L.latLngBounds(simRoutePath.map(p => [p.lat, p.lng]));
+        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16, animate: true });
+        lastFitKeyRef.current = fitKey;
+      }
+      return;
+    }
+
     const points = [];
     if (currentCoords && currentCoords.lat && currentCoords.lng) {
       points.push([currentCoords.lat, currentCoords.lng]);
@@ -93,13 +106,17 @@ const DriverMapBounds = ({ waypoints, currentCoords }) => {
       });
     }
 
-    if (points.length === 1) {
-      map.setView(points[0], 16, { animate: true });
-    } else if (points.length > 1) {
-      const bounds = L.latLngBounds(points);
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16, animate: true });
+    const liveKey = `live-${waypoints?.length || 0}-${currentCoords ? 'gps' : 'nogps'}`;
+    if (lastFitKeyRef.current !== liveKey) {
+      if (points.length === 1) {
+        map.setView(points[0], 16, { animate: true });
+      } else if (points.length > 1) {
+        const bounds = L.latLngBounds(points);
+        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16, animate: true });
+      }
+      lastFitKeyRef.current = liveKey;
     }
-  }, [map, currentCoords?.lat, currentCoords?.lng, waypoints?.length]);
+  }, [map, currentCoords?.lat, currentCoords?.lng, waypoints?.length, simRoutePath, simOrderId]);
   return null;
 };
 
@@ -147,10 +164,14 @@ export const DriverView = () => {
   const [submittingTip, setSubmittingTip] = useState(false);
   const [simRunning, setSimRunning] = useState(false);
   const [simCompleted, setSimCompleted] = useState(false);
+  const [simPreparing, setSimPreparing] = useState(false);
   const [simPosition, setSimPosition] = useState(null); // { lat, lng }
+  const [simRoutePath, setSimRoutePath] = useState([]); // [{ lat, lng }]
+  const [simActiveOrder, setSimActiveOrder] = useState(null);
+  const [selectedSimOrderId, setSelectedSimOrderId] = useState('');
   const [geofenceAlertOrder, setGeofenceAlertOrder] = useState(null);
-  const simRunningRef = useRef(false);
-  const simOriginRef = useRef(null);
+  const simModeRef = useRef(false); // Bloquea GPS real tanto en ejecución como al llegar a destino
+  const simOriginRef = useRef({ lat: WAREHOUSE.lat, lng: WAREHOUSE.lng });
   const simTimerRef = useRef(null);
   const simStepRef = useRef(0);
   const { socket, isConnected } = useSocket();
@@ -191,6 +212,20 @@ export const DriverView = () => {
   useEffect(() => {
     loadData();
   }, [driverId]);
+
+  // Mantener sincronizado el pedido seleccionado por defecto para simular
+  useEffect(() => {
+    const validOrders = assignedOrders.filter(o => o.dest_lat && o.dest_lng);
+    if (validOrders.length === 0) {
+      if (selectedSimOrderId) setSelectedSimOrderId('');
+      return;
+    }
+    const stillExists = validOrders.some(o => o.id === selectedSimOrderId);
+    if (!stillExists) {
+      const preferred = validOrders.find(o => o.status !== 'DELIVERED') || validOrders[0];
+      setSelectedSimOrderId(preferred.id);
+    }
+  }, [assignedOrders, selectedSimOrderId]);
 
   // Reproductor nativo de tono de alarma pericial urgente (Web Audio API)
   const playSiren = () => {
@@ -243,7 +278,7 @@ export const DriverView = () => {
     setGpsErrorText('');
     if (!navigator.geolocation) {
       setGpsErrorText('Tu dispositivo no dispone de sensor GPS en el navegador.');
-      setGpsPromptBlocked(true);
+      if (!simModeRef.current) setGpsPromptBlocked(true);
       return;
     }
 
@@ -253,13 +288,17 @@ export const DriverView = () => {
         setGpsGranted(true);
         setGpsPromptBlocked(false);
         setGpsActive(true);
+        lastCoordsRef.current = { lat: Number(latitude), lng: Number(longitude) };
+        if (simModeRef.current) return;
         setStatusMessage(`GPS activo — Transmitiendo coordenadas reales (${latitude.toFixed(5)}, ${longitude.toFixed(5)}).`);
         broadcastGps(latitude, longitude);
       },
       (err) => {
         console.warn('[Driver GPS Permiso]', err.message);
-        setGpsPromptBlocked(true);
-        setGpsErrorText('Permiso de GPS pendiente o denegado. Debes autorizar el acceso para emitir tu ubicación real.');
+        if (!simModeRef.current) {
+          setGpsPromptBlocked(true);
+          setGpsErrorText('Permiso de GPS pendiente o denegado. Debes autorizar el acceso para emitir tu ubicación real.');
+        }
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
@@ -275,32 +314,34 @@ export const DriverView = () => {
     if (navigator.geolocation) {
       watchSubscriptionId = navigator.geolocation.watchPosition(
         (position) => {
-          // Si la simulación está activa, no sobreescribir con el sensor físico
-          if (simRunningRef.current) return;
-
           const { latitude, longitude } = position.coords;
+          lastCoordsRef.current = { lat: Number(latitude), lng: Number(longitude) };
           setGpsGranted(true);
           setGpsPromptBlocked(false);
           setGpsActive(true);
+
+          // Si la simulación está en curso o estacionada en destino, no sobreescribir ni emitir GPS físico
+          if (simModeRef.current) return;
+
           setStatusMessage(`GPS en vivo transmitiendo telemetría (${latitude.toFixed(5)}, ${longitude.toFixed(5)}).`);
           broadcastGps(latitude, longitude);
         },
         (error) => {
           console.warn('[Driver GPS Watch Warning]', error.message);
-          if (!lastCoordsRef.current && !simRunningRef.current) {
+          if (!lastCoordsRef.current && !simModeRef.current) {
             setGpsPromptBlocked(true);
           }
         },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
     } else {
-      setGpsPromptBlocked(true);
+      if (!simModeRef.current) setGpsPromptBlocked(true);
       setStatusMessage('Geolocalización por hardware no disponible.');
     }
 
     // Pulso constante cada 4 segundos con las últimas coordenadas REALES adquiridas
     keepAliveTimer = setInterval(() => {
-      if (simRunningRef.current) return;
+      if (simModeRef.current) return;
       if (lastCoordsRef.current) {
         broadcastGps(lastCoordsRef.current.lat, lastCoordsRef.current.lng);
       }
@@ -316,100 +357,149 @@ export const DriverView = () => {
     };
   }, [driverId, user]);
 
-  // ─── Simulador de Recorrido Realista hacia Destino (Termina en la parada) ───
-  const buildSimWaypoints = (targetOrder = null) => {
-    const base = simOriginRef.current || lastCoordsRef.current || currentCoords || { lat: 10.0305, lng: -69.2635 };
-    const baseLat = Number(base.lat);
-    const baseLng = Number(base.lng);
-    simOriginRef.current = { lat: baseLat, lng: baseLng };
-
-    // Determinar destino exacto de entrega
-    let destLat = baseLat + 0.0022;
-    let destLng = baseLng + 0.0019;
-
-    if (targetOrder && targetOrder.dest_lat && targetOrder.dest_lng) {
-      destLat = Number(targetOrder.dest_lat);
-      destLng = Number(targetOrder.dest_lng);
-    } else {
-      const orderCandidate = assignedOrders.find(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED') ||
-                             assignedOrders.find(o => o.dest_lat && o.dest_lng);
-      if (orderCandidate) {
-        destLat = Number(orderCandidate.dest_lat);
-        destLng = Number(orderCandidate.dest_lng);
-      }
-    }
-
-    const steps = [{ lat: baseLat, lng: baseLng }];
-    const totalSteps = 16;
-
-    for (let i = 1; i <= totalSteps; i++) {
-      const t = i / totalSteps;
-      const isFinal = (i === totalSteps);
-      // Trayectoria realista con curvaturas callejeras hasta arribar al destino exacto
-      const jitterLat = isFinal ? 0 : (Math.sin(t * Math.PI * 2) * 0.00007);
-      const jitterLng = isFinal ? 0 : (Math.cos(t * Math.PI * 2) * 0.00007);
-      steps.push({
-        lat: Number((baseLat + (destLat - baseLat) * t + jitterLat).toFixed(6)),
-        lng: Number((baseLng + (destLng - baseLng) * t + jitterLng).toFixed(6))
+  // ─── Simulador Realista: Siempre Almacén Central -> Calles -> Destino exacto del Pedido ───
+  const buildLinearWaypoints = (origin, dest, stepsCount = 18) => {
+    const pts = [];
+    for (let i = 0; i <= stepsCount; i++) {
+      const t = i / stepsCount;
+      pts.push({
+        lat: Number((origin.lat + (dest.lat - origin.lat) * t).toFixed(6)),
+        lng: Number((origin.lng + (dest.lng - origin.lng) * t).toFixed(6))
       });
     }
-
-    return steps;
+    return pts;
   };
 
-  const startSimulation = (targetOrder = null) => {
+  const samplePathPoints = (rawCoords, origin, dest, targetSteps = 22) => {
+    if (!Array.isArray(rawCoords) || rawCoords.length < 2) {
+      return buildLinearWaypoints(origin, dest, 18);
+    }
+    const sampled = [{ lat: Number(origin.lat.toFixed(6)), lng: Number(origin.lng.toFixed(6)) }];
+    const maxIdx = rawCoords.length - 1;
+    for (let i = 1; i < targetSteps; i++) {
+      const idx = Math.round((i / targetSteps) * maxIdx);
+      const pt = rawCoords[idx];
+      sampled.push({ lat: Number(pt.lat.toFixed(6)), lng: Number(pt.lng.toFixed(6)) });
+    }
+    sampled.push({ lat: Number(dest.lat.toFixed(6)), lng: Number(dest.lng.toFixed(6)) });
+    return sampled;
+  };
+
+  const fetchSimWaypoints = async (targetOrder) => {
+    const origin = { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng };
+    const dest = { lat: Number(targetOrder.dest_lat), lng: Number(targetOrder.dest_lng) };
+    simOriginRef.current = origin;
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`;
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeoutId);
+
+      if (res.ok) {
+        const data = await res.json();
+        const coords = data?.routes?.[0]?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length >= 2) {
+          const path = coords.map(([lng, lat]) => ({ lat: Number(lat), lng: Number(lng) }));
+          return samplePathPoints(path, origin, dest, 22);
+        }
+      }
+    } catch (err) {
+      console.warn('[Simulador OSRM Fallback]', err.message);
+    }
+
+    return buildLinearWaypoints(origin, dest, 18);
+  };
+
+  const emitSimPing = async (wp) => {
+    setSimPosition({ lat: wp.lat, lng: wp.lng });
+    setCurrentCoords({ lat: wp.lat, lng: wp.lng });
+
+    sendDriverGPS({
+      driver_id: driverId,
+      driver_name: user?.full_name || 'Conductor',
+      lat: wp.lat,
+      lng: wp.lng
+    });
+
+    try {
+      await api.post(`/drivers/${driverId}/location`, { lat: wp.lat, lng: wp.lng });
+    } catch (_) { }
+  };
+
+  const startSimulation = async (explicitOrder = null) => {
     if (disputeWarning) {
       alert('Acción restringida: Tienes un pedido en disputa pericial. El modo simulación está inhabilitado por auditoría de despacho central para garantizar tu retorno con GPS real.');
       return;
     }
-    if (simRunning) return;
+    if (simPreparing) return;
 
-    const waypoints = buildSimWaypoints(targetOrder);
-    simStepRef.current = 0;
-    simRunningRef.current = true;
+    const validOrders = assignedOrders.filter(o => o.dest_lat && o.dest_lng);
+    const resolvedOrder = explicitOrder
+      || validOrders.find(o => o.id === selectedSimOrderId)
+      || validOrders.find(o => o.status !== 'DELIVERED')
+      || validOrders[0];
+
+    if (!resolvedOrder || !resolvedOrder.dest_lat || !resolvedOrder.dest_lng) {
+      alert('No tienes ningún pedido asignado con coordenadas válidas para simular. Toma un paquete libre o espera una asignación.');
+      return;
+    }
+
+    if (simTimerRef.current) {
+      clearInterval(simTimerRef.current);
+      simTimerRef.current = null;
+    }
+
+    setSelectedSimOrderId(resolvedOrder.id);
+    setSimActiveOrder(resolvedOrder);
+    setSimPreparing(true);
+    simModeRef.current = true;
+
+    const waypoints = await fetchSimWaypoints(resolvedOrder);
+    setSimPreparing(false);
+
+    if (!simModeRef.current) return; // Por si el usuario canceló mientras consultaba OSRM
+
+    setSimRoutePath(waypoints);
+    simStepRef.current = 1;
     setSimRunning(true);
     setSimCompleted(false);
-    setStatusMessage('Simulación de ruta hacia destino activa — Transmitiendo coordenadas en vivo.');
+    setStatusMessage(`Simulando ruta desde Almacén Central hacia ${resolvedOrder.tracking_number} (${resolvedOrder.client_name}).`);
+
+    // Posicionar y emitir inmediatamente el punto de partida exacto (Almacén Central)
+    await emitSimPing(waypoints[0]);
 
     simTimerRef.current = setInterval(async () => {
       const idx = simStepRef.current;
+      if (idx >= waypoints.length) {
+        clearInterval(simTimerRef.current);
+        simTimerRef.current = null;
+        // Mantener simModeRef.current = true para que el GPS físico no teletransporte al conductor fuera del destino
+        setSimRunning(false);
+        setSimCompleted(true);
+        const finalWp = waypoints[waypoints.length - 1];
+        setStatusMessage(`Vehículo arribó a ${resolvedOrder.tracking_number} (${finalWp.lat.toFixed(5)}, ${finalWp.lng.toFixed(5)}). Geocerca autorizada (0m). Listo para firmar.`);
+        return;
+      }
+
       const wp = waypoints[idx];
-      setSimPosition({ lat: wp.lat, lng: wp.lng });
-      setCurrentCoords({ lat: wp.lat, lng: wp.lng });
-      lastCoordsRef.current = { lat: wp.lat, lng: wp.lng };
-
-      sendDriverGPS({
-        driver_id: driverId,
-        driver_name: user?.full_name || 'Conductor',
-        lat: wp.lat,
-        lng: wp.lng
-      });
-
-      try {
-        await api.post(`/drivers/${driverId}/location`, { lat: wp.lat, lng: wp.lng });
-      } catch (_) { }
-
+      await emitSimPing(wp);
       simStepRef.current += 1;
 
-      // Al alcanzar el destino de entrega, el vehículo SE QUEDA EN EL LUGAR
       if (simStepRef.current >= waypoints.length) {
         clearInterval(simTimerRef.current);
         simTimerRef.current = null;
-        simRunningRef.current = false;
         setSimRunning(false);
         setSimCompleted(true);
-        setStatusMessage(`Vehículo arribó al punto de entrega (${wp.lat.toFixed(5)}, ${wp.lng.toFixed(5)}). Geocerca autorizada (0m). Listo para firmar.`);
+        setStatusMessage(`Vehículo arribó a ${resolvedOrder.tracking_number} (${wp.lat.toFixed(5)}, ${wp.lng.toFixed(5)}). Geocerca autorizada (0m). Listo para firmar.`);
       }
-    }, 1400);
+    }, 1100);
   };
 
-  const restartSimulation = (targetOrder = null) => {
-    if (simOriginRef.current) {
-      setCurrentCoords(simOriginRef.current);
-      lastCoordsRef.current = simOriginRef.current;
-    }
+  const restartSimulation = (explicitOrder = null) => {
     setSimCompleted(false);
-    startSimulation(targetOrder);
+    startSimulation(explicitOrder || simActiveOrder);
   };
 
   const stopSimulation = () => {
@@ -417,11 +507,23 @@ export const DriverView = () => {
       clearInterval(simTimerRef.current);
       simTimerRef.current = null;
     }
-    simRunningRef.current = false;
+    simModeRef.current = false;
+    setSimPreparing(false);
     setSimRunning(false);
-    setSimPosition(null);
     setSimCompleted(false);
-    setStatusMessage('GPS permanente activo: emitiendo señal en tiempo real.');
+    setSimPosition(null);
+    setSimRoutePath([]);
+    setSimActiveOrder(null);
+
+    if (lastCoordsRef.current) {
+      setCurrentCoords(lastCoordsRef.current);
+      broadcastGps(lastCoordsRef.current.lat, lastCoordsRef.current.lng);
+      setStatusMessage(`GPS real restaurado (${lastCoordsRef.current.lat.toFixed(5)}, ${lastCoordsRef.current.lng.toFixed(5)}).`);
+    } else {
+      setCurrentCoords(null);
+      setStatusMessage('GPS permanente activo: emitiendo señal en tiempo real.');
+      requestGpsLocation();
+    }
   };
 
   // Cleanup al desmontar
@@ -567,7 +669,7 @@ export const DriverView = () => {
     <div className="max-w-2xl mx-auto px-4 py-8 space-y-6">
 
       {/* Bloqueo Modal Obligatorio: Requiere GPS Activo en el Móvil */}
-      {(!gpsGranted || gpsPromptBlocked) && !simRunning && createPortal(
+      {(!gpsGranted || gpsPromptBlocked) && !simRunning && !simCompleted && !simPreparing && createPortal(
         <div className="fixed inset-0 z-[9999] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-3xl max-w-md w-full p-6 sm:p-8 text-center space-y-5 shadow-2xl animate-in zoom-in-95">
             <div className="w-16 h-16 rounded-3xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center mx-auto shadow-xs">
@@ -860,63 +962,141 @@ export const DriverView = () => {
 
       {/* Mapa de Ruta en Vivo + Simulador de Recorrido para Defensa */}
       <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
-              <Layers className="w-4 h-4 text-blue-600" />
-              <span>Telemetría GPS en Vivo (Ubicación de tu Celular)</span>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
+                <Layers className="w-4 h-4 text-blue-600" />
+                <span>Telemetría GPS en Vivo (Ubicación de tu Celular)</span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
+                <Radio className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
+                <span>Lat: {activeCoords.lat.toFixed(5)}, Lng: {activeCoords.lng.toFixed(5)}</span>
+                {simRunning && <span className="text-blue-600 font-semibold">· Simulación en Curso</span>}
+                {simCompleted && <span className="text-emerald-600 font-semibold">· Estacionado en Destino</span>}
+              </p>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
-              <Radio className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
-              <span>Lat: {activeCoords.lat.toFixed(5)}, Lng: {activeCoords.lng.toFixed(5)}</span>
-            </p>
-          </div>
 
-          <div className="flex items-center gap-2">
-            {disputeWarning ? (
-              <span className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 text-xs font-bold">
+            {disputeWarning && (
+              <span className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 text-xs font-bold self-start sm:self-auto">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                 <span>Simulación Bloqueada por Disputa</span>
               </span>
-            ) : simRunning ? (
-              <button
-                onClick={stopSimulation}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold shadow-xs transition"
-              >
-                <Square className="w-3.5 h-3.5" />
-                <span>Detener Simulación</span>
-              </button>
-            ) : simCompleted ? (
-              <button
-                onClick={() => restartSimulation()}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Repetir Simulación a Destino</span>
-              </button>
-            ) : (
-              <button
-                onClick={() => startSimulation()}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition"
-              >
-                <Play className="w-3.5 h-3.5" />
-                <span>Simular Recorrido a Destino</span>
-              </button>
             )}
           </div>
+
+          {!disputeWarning && (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2.5 bg-slate-50 border border-slate-200/80 rounded-2xl">
+              {assignedOrders.filter(o => o.dest_lat && o.dest_lng).length > 0 ? (
+                <>
+                  <select
+                    value={selectedSimOrderId}
+                    disabled={simRunning || simPreparing}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedSimOrderId(nextId);
+                      if (simCompleted) {
+                        setSimCompleted(false);
+                        setSimRoutePath([]);
+                        setSimActiveOrder(null);
+                      }
+                    }}
+                    className="flex-1 min-w-0 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:opacity-60"
+                    title="Selecciona el pedido específico a simular desde el Almacén Central"
+                  >
+                    {assignedOrders
+                      .filter(o => o.dest_lat && o.dest_lng)
+                      .map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.tracking_number} — {o.client_name} ({o.status === 'DELIVERED' ? 'Entregado' : o.status === 'IN_TRANSIT' ? 'En Ruta' : 'Asignado'})
+                        </option>
+                      ))}
+                  </select>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {simPreparing ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-400 text-white text-xs font-bold cursor-wait"
+                      >
+                        <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Trazando Ruta...</span>
+                      </button>
+                    ) : simRunning ? (
+                      <button
+                        type="button"
+                        onClick={stopSimulation}
+                        className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold shadow-xs transition"
+                      >
+                        <Square className="w-3.5 h-3.5" />
+                        <span>Detener Simulación</span>
+                      </button>
+                    ) : simCompleted ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => restartSimulation()}
+                          className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Repetir Simulación</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={stopSimulation}
+                          className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold transition"
+                        >
+                          Volver a GPS Real
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startSimulation()}
+                          className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          <span>Simular Recorrido</span>
+                        </button>
+                        {simPosition && (
+                          <button
+                            type="button"
+                            onClick={stopSimulation}
+                            className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold transition"
+                          >
+                            Volver a GPS Real
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="w-full text-xs text-slate-500 py-1 px-2 flex items-center justify-between gap-2">
+                  <span>Asigna o reclama al menos un pedido con ubicación para simular su ruta desde el Almacén Central.</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {simRunning && (
+        {simRunning && simActiveOrder && (
           <div className="flex items-center gap-2 text-xs text-blue-800 bg-blue-50 border border-blue-200 p-2.5 rounded-xl">
             <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse shrink-0" />
-            <span>Simulación activa en curso — Vehículo desplazándose paso a paso hacia el destino. La telemetría física está en pausa para la demostración académica.</span>
+            <span>
+              Recorrido en curso desde <strong>Almacén Central</strong> hacia <strong>{simActiveOrder.tracking_number}</strong> ({simActiveOrder.client_name}). El GPS físico permanece pausado.
+            </span>
           </div>
         )}
 
-        {simCompleted && (
+        {simCompleted && simActiveOrder && (
           <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl">
             <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-            <span>Vehículo arribó a la dirección de entrega. El conductor está posicionado en el destino (Distancia: 0m, dentro de geocerca permitida).</span>
+            <span>
+              Vehículo arribó a <strong>{simActiveOrder.tracking_number}</strong> ({simActiveOrder.delivery_address}). Distancia: 0m (geocerca autorizada para firmar).
+            </span>
           </div>
         )}
 
@@ -937,6 +1117,8 @@ export const DriverView = () => {
                 lat: Number(o.dest_lat), lng: Number(o.dest_lng)
               }))}
               currentCoords={activeCoords}
+              simRoutePath={simRoutePath}
+              simOrderId={simActiveOrder?.id}
             />
 
             {/* Marcador Permanente del Conductor (GPS Real del Teléfono o Simulación) */}
@@ -945,7 +1127,11 @@ export const DriverView = () => {
                 <div className="text-xs p-1">
                   <strong className="text-emerald-700 block">{user?.full_name || 'Conductor'}</strong>
                   <span className="text-slate-700 font-medium block">
-                    {simRunning ? 'Simulación en Campus' : 'GPS Real desde Celular'}
+                    {simRunning
+                      ? `En ruta simulada (${simActiveOrder?.tracking_number || 'Pedido'})`
+                      : simCompleted
+                        ? `Arribó a destino simulado (${simActiveOrder?.tracking_number || 'Pedido'})`
+                        : 'GPS Real desde Celular'}
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
                     {activeCoords.lat.toFixed(5)}, {activeCoords.lng.toFixed(5)}
@@ -975,28 +1161,41 @@ export const DriverView = () => {
               />
             )}
 
-            {/* Polilínea hacia Paradas de Entrega */}
-            {assignedOrders.filter(o => o.dest_lat && o.dest_lng).length > 0 && (
+            {/* Polilínea de Ruta: Exacta de Simulación (Almacén -> Calles -> Destino) o Ruta Activa Real */}
+            {simRoutePath.length > 1 ? (
               <>
                 <Polyline
-                  positions={[
-                    [activeCoords.lat, activeCoords.lng],
-                    ...assignedOrders
-                      .filter(o => o.dest_lat && o.dest_lng)
-                      .map(o => [Number(o.dest_lat), Number(o.dest_lng)])
-                  ]}
-                  pathOptions={{ color: '#0f172a', weight: 5, opacity: 0.18 }}
+                  positions={simRoutePath.map(p => [p.lat, p.lng])}
+                  pathOptions={{ color: '#0f172a', weight: 6, opacity: 0.18 }}
                 />
                 <Polyline
-                  positions={[
-                    [activeCoords.lat, activeCoords.lng],
-                    ...assignedOrders
-                      .filter(o => o.dest_lat && o.dest_lng)
-                      .map(o => [Number(o.dest_lat), Number(o.dest_lng)])
-                  ]}
-                  pathOptions={{ color: '#3b82f6', weight: 3, opacity: 0.9, dashArray: '7 5' }}
+                  positions={simRoutePath.map(p => [p.lat, p.lng])}
+                  pathOptions={{ color: '#2563eb', weight: 4, opacity: 0.92 }}
                 />
               </>
+            ) : (
+              assignedOrders.filter(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED').length > 0 && (
+                <>
+                  <Polyline
+                    positions={[
+                      [activeCoords.lat, activeCoords.lng],
+                      ...assignedOrders
+                        .filter(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED')
+                        .map(o => [Number(o.dest_lat), Number(o.dest_lng)])
+                    ]}
+                    pathOptions={{ color: '#0f172a', weight: 5, opacity: 0.18 }}
+                  />
+                  <Polyline
+                    positions={[
+                      [activeCoords.lat, activeCoords.lng],
+                      ...assignedOrders
+                        .filter(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED')
+                        .map(o => [Number(o.dest_lat), Number(o.dest_lng)])
+                    ]}
+                    pathOptions={{ color: '#3b82f6', weight: 3, opacity: 0.9, dashArray: '7 5' }}
+                  />
+                </>
+              )
             )}
 
             {/* Paradas de entrega */}
@@ -1152,7 +1351,7 @@ export const DriverView = () => {
 
                       {order.status !== 'DELIVERED' ? (
                         <div className="flex items-center gap-2">
-                          {!simRunning && !disputeWarning && !isWithinGeofence && order.dest_lat && order.dest_lng && (
+                          {!simRunning && !simPreparing && !disputeWarning && !isWithinGeofence && order.dest_lat && order.dest_lng && (
                             <button
                               type="button"
                               onClick={() => {
