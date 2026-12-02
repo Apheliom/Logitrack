@@ -606,10 +606,25 @@ export const CustomerStorePage = () => {
         }}
       />
 
+      {/* Botón flotante de carrito en teléfono */}
+      <button
+        type="button"
+        onClick={() => setCartOpen(true)}
+        className="md:hidden fixed bottom-5 right-4 z-40 flex items-center gap-2 px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold text-xs shadow-lg border border-blue-500 transition"
+      >
+        <ShoppingBag className="w-4 h-4" />
+        <span>Carrito ({totalItems})</span>
+        {totalItems > 0 && (
+          <span className="bg-white text-blue-700 px-1.5 py-0.5 rounded-full text-[10px] font-bold">
+            ${totalPrice.toFixed(2)}
+          </span>
+        )}
+      </button>
+
       {/* Checkout Modal (Dirección GPS y Confirmación de Pedido) */}
       {checkoutOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-lg shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-lg shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 max-h-[92dvh] overflow-y-auto">
             <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h2 className="font-bold text-slate-900 text-lg">Confirmar Pedido</h2>
@@ -647,7 +662,7 @@ export const CustomerStorePage = () => {
               </div>
 
               {/* Contact Inputs */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Tu Nombre *
@@ -748,7 +763,7 @@ export const CustomerStorePage = () => {
               </div>
 
               {/* Submit CTA */}
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+              <div className="pt-3 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => setCheckoutOpen(false)}

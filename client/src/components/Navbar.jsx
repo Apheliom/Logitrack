@@ -15,56 +15,59 @@ export const Navbar = () => {
 
   const isActive = (path) => location.pathname === path;
 
-  const NavLink = ({ to, icon: Icon, label }) => (
+  const NavLink = ({ to, icon: Icon, label, compact = false }) => (
     <Link
       to={to}
-      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+      className={`flex items-center gap-1.5 ${compact ? 'px-2.5 py-1.5 text-xs whitespace-nowrap shrink-0' : 'gap-2 px-3 py-1.5 text-sm'} rounded-lg font-medium transition-all ${
         isActive(to)
           ? 'bg-blue-50 text-blue-700 shadow-xs'
           : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
       }`}
     >
-      <Icon className="w-4 h-4" strokeWidth={1.8} />
+      <Icon className={compact ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0'} strokeWidth={1.8} />
       <span>{label}</span>
     </Link>
   );
 
+  const renderRoleLinks = (compact = false) => (
+    <>
+      {user.role === 'ADMIN' && (
+        <>
+          <NavLink to="/admin" icon={LayoutDashboard} label="Panel & Mapa" compact={compact} />
+          <NavLink to="/admin/products" icon={ShoppingBag} label="Productos" compact={compact} />
+          <NavLink to="/admin/drivers" icon={Truck} label="Conductores" compact={compact} />
+          <NavLink to="/admin/analytics" icon={BarChart3} label={compact ? 'Estadísticas' : 'Estadísticas & Bitácora'} compact={compact} />
+        </>
+      )}
+
+      {user.role === 'DRIVER' && (
+        <NavLink to="/driver" icon={Navigation} label="Terminal de Rutas" compact={compact} />
+      )}
+
+      {user.role === 'CLIENT' && (
+        <>
+          <NavLink to="/store" icon={ShoppingBag} label="Catálogo Express" compact={compact} />
+          <NavLink to="/client/my-orders" icon={ClipboardList} label="Mis Compras" compact={compact} />
+        </>
+      )}
+    </>
+  );
+
   return (
-    <header className="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-30 h-16 shadow-2xs">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-4">
+    <header className="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-4">
 
         {/* Brand Logo */}
         <Link
           to={user.role === 'ADMIN' ? '/admin' : user.role === 'DRIVER' ? '/driver' : '/store'}
-          className="hover:opacity-95 transition-opacity"
+          className="hover:opacity-95 transition-opacity shrink-0"
         >
           <LogiTrackLogo size="md" variant="full" />
         </Link>
 
-        {/* Navigation segregada estrictamente por rol */}
+        {/* Navigation escritorio segregada por rol */}
         <nav className="hidden md:flex items-center gap-1 bg-slate-50/80 p-1 border border-slate-200/80 rounded-xl">
-          {/* Vistas solo para ADMIN */}
-          {user.role === 'ADMIN' && (
-            <>
-              <NavLink to="/admin" icon={LayoutDashboard} label="Panel & Mapa" />
-              <NavLink to="/admin/products" icon={ShoppingBag} label="Productos" />
-              <NavLink to="/admin/drivers" icon={Truck} label="Conductores" />
-              <NavLink to="/admin/analytics" icon={BarChart3} label="Estadísticas & Bitácora" />
-            </>
-          )}
-
-          {/* Vistas solo para DRIVER */}
-          {user.role === 'DRIVER' && (
-            <NavLink to="/driver" icon={Navigation} label="Terminal de Rutas" />
-          )}
-
-          {/* Vistas solo para CLIENTE */}
-          {user.role === 'CLIENT' && (
-            <>
-              <NavLink to="/store" icon={ShoppingBag} label="Catálogo Express" />
-              <NavLink to="/client/my-orders" icon={ClipboardList} label="Mis Compras" />
-            </>
-          )}
+          {renderRoleLinks(false)}
         </nav>
 
         {/* Right side status and profile */}
@@ -98,6 +101,11 @@ export const Navbar = () => {
         </div>
 
       </div>
+
+      {/* Barra de módulos para teléfono (< 768px) */}
+      <nav className="md:hidden border-t border-slate-100 bg-slate-50/90 px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto">
+        {renderRoleLinks(true)}
+      </nav>
     </header>
   );
 };

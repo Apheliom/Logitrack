@@ -32,7 +32,7 @@ export const CartDrawerModal = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col justify-between"
+        className="w-full max-w-md bg-white h-[100dvh] max-h-[100dvh] shadow-2xl border-l border-slate-200 flex flex-col justify-between"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabecera */}

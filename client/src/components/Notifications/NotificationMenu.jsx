@@ -170,7 +170,7 @@ export const NotificationMenu = () => {
 
       {/* Menú Desplegable */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white border border-slate-200/90 shadow-xl z-[999] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[4.25rem] sm:top-auto sm:mt-2 sm:w-96 rounded-2xl bg-white border border-slate-200/90 shadow-xl z-[999] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
           {/* Encabezado */}
           <div className="p-3.5 bg-slate-50/90 border-b border-slate-200 flex items-center justify-between">
             <div className="flex items-center gap-2">

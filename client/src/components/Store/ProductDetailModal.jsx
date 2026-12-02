@@ -42,11 +42,11 @@ export const ProductDetailModal = ({
       onClick={onClose}
     >
       <div
-        className="bg-white border border-slate-200 rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl grid grid-cols-1 md:grid-cols-2 animate-in zoom-in-95 duration-150"
+        className="bg-white border border-slate-200 rounded-3xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl grid grid-cols-1 md:grid-cols-2 animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Columna Izquierda: Imagen completa sin recortes */}
-        <div className="relative h-72 md:h-auto min-h-[280px] max-h-[380px] bg-slate-50 border-b md:border-b-0 md:border-r border-slate-100 flex items-center justify-center p-4">
+        <div className="relative h-56 sm:h-72 md:h-auto min-h-[220px] md:min-h-[280px] max-h-[380px] bg-slate-50 border-b md:border-b-0 md:border-r border-slate-100 flex items-center justify-center p-4">
           <img
             src={product.image_url || product.image}
             alt={product.name}
