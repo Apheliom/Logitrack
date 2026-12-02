@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect } from 'react';
+import React, { useMemo, useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { useSocket } from '../../context/SocketContext';
@@ -121,30 +121,51 @@ const createDepotMarker = () => {
   });
 };
 
-// Controlador dinámico del encuadre y zoom del mapa
+// Controlador dinámico del encuadre y zoom del mapa (evita re-centrar en cada ping para permitir paneo libre)
 const MapFocusController = ({ trailCoords, routePolyline, driverPoints, orderPoints }) => {
   const map = useMap();
+  const lastFitKeyRef = useRef('');
+
   useEffect(() => {
     if (!map) return;
+
     if (trailCoords && trailCoords.length > 0) {
-      if (trailCoords.length === 1) {
-        map.setView(trailCoords[0], 16, { animate: true });
-      } else {
-        const bounds = L.latLngBounds(trailCoords);
-        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16, animate: true });
+      const key = `trail-${trailCoords.length}-${trailCoords[0]?.[0]}`;
+      if (lastFitKeyRef.current !== key) {
+        if (trailCoords.length === 1) {
+          map.setView(trailCoords[0], 16, { animate: true });
+        } else {
+          map.fitBounds(L.latLngBounds(trailCoords), { padding: [50, 50], maxZoom: 16, animate: true });
+        }
+        lastFitKeyRef.current = key;
       }
-    } else if (driverPoints && driverPoints.length > 0) {
-      // Prioridad: encuadrar a los conductores reales y sus destinos
-      const combined = [...driverPoints, ...(orderPoints || [])];
-      if (combined.length === 1) {
-        map.setView(combined[0], 15, { animate: true });
-      } else {
-        const bounds = L.latLngBounds(combined);
-        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16, animate: true });
+      return;
+    }
+
+    if (routePolyline && routePolyline.length > 1) {
+      const first = routePolyline[0];
+      const mid = routePolyline[Math.floor(routePolyline.length / 2)];
+      const last = routePolyline[routePolyline.length - 1];
+      const key = `route-${routePolyline.length}-${Number(first[0]).toFixed(4)},${Number(first[1]).toFixed(4)}-${Number(mid[0]).toFixed(4)}-${Number(last[0]).toFixed(4)},${Number(last[1]).toFixed(4)}`;
+      if (lastFitKeyRef.current !== key) {
+        const combined = [...routePolyline, ...(driverPoints || []), ...(orderPoints || [])];
+        map.fitBounds(L.latLngBounds(combined), { padding: [45, 45], maxZoom: 16, animate: true });
+        lastFitKeyRef.current = key;
       }
-    } else if (routePolyline && routePolyline.length > 1) {
-      const bounds = L.latLngBounds(routePolyline);
-      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15, animate: true });
+      return;
+    }
+
+    const combined = [...(driverPoints || []), ...(orderPoints || [])];
+    if (combined.length > 0) {
+      const key = `pts-${driverPoints?.length || 0}-${orderPoints?.length || 0}`;
+      if (lastFitKeyRef.current !== key) {
+        if (combined.length === 1) {
+          map.setView(combined[0], 15, { animate: true });
+        } else {
+          map.fitBounds(L.latLngBounds(combined), { padding: [50, 50], maxZoom: 16, animate: true });
+        }
+        lastFitKeyRef.current = key;
+      }
     }
   }, [map, trailCoords, routePolyline, JSON.stringify(driverPoints), JSON.stringify(orderPoints)]);
   return null;
@@ -187,7 +208,6 @@ export const LiveFleetMap = ({
     const activeOrders = orders.filter(
       o => (o.status === 'IN_TRANSIT' || o.status === 'ASSIGNED') && o.dest_lat && o.dest_lng && o.assigned_driver_id
     );
-    if (activeOrders.length === 0) return [];
 
     let activeGeoCoords = null;
     if (activeRoute?.route_geojson) {
@@ -210,6 +230,15 @@ export const LiveFleetMap = ({
       byDriver.get(o.assigned_driver_id).push(o);
     }
 
+    // Incluir también conductores con ruta sincronizada en vivo aunque el pedido simulado figure entregado
+    for (const d of drivers) {
+      if (!byDriver.has(d.id) && Array.isArray(driverRoutes[d.id]?.route_path) && driverRoutes[d.id].route_path.length > 1) {
+        byDriver.set(d.id, []);
+      }
+    }
+
+    if (byDriver.size === 0) return [];
+
     const groups = [];
     for (const [dId, driverOrders] of byDriver.entries()) {
       const live = driverLocations[dId];
@@ -217,10 +246,12 @@ export const LiveFleetMap = ({
       const dLat = live?.lat ? Number(live.lat) : (driverObj?.current_lat ? Number(driverObj.current_lat) : null);
       const dLng = live?.lng ? Number(live.lng) : (driverObj?.current_lng ? Number(driverObj.current_lng) : null);
 
-      const points = [];
-      if (dLat && dLng) {
-        points.push({ lat: dLat, lng: dLng });
-      }
+      // Mismo origen fallback (Almacén Central) que Repartidor y Cliente si aún no hay GPS físico
+      const originPoint = (dLat && dLng)
+        ? { lat: dLat, lng: dLng }
+        : { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng };
+
+      const points = [originPoint];
       for (const ord of driverOrders) {
         points.push({ lat: Number(ord.dest_lat), lng: Number(ord.dest_lng) });
       }
@@ -228,7 +259,7 @@ export const LiveFleetMap = ({
       const synced = driverRoutes[dId]?.route_path;
       const overrideRoute = (Array.isArray(synced) && synced.length > 1)
         ? synced
-        : (activeRoute?.driver_id === dId ? activeGeoCoords : null);
+        : (points.length < 2 && activeRoute?.driver_id === dId ? activeGeoCoords : null);
 
       if (points.length > 1 || (overrideRoute && overrideRoute.length > 1)) {
         groups.push({ driverId: dId, points, overrideRoute });

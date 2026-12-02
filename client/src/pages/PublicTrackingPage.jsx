@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useSocket } from '../context/SocketContext';
@@ -24,26 +24,59 @@ import {
   Radio
 } from 'lucide-react';
 
-// Sincronizador dinámico del encuadre del mapa
+// Sincronizador dinámico del encuadre del mapa (muestra ruta completa como DriverView y Admin sin cortar en cada ping)
 const MapBoundsUpdater = ({ destCoords, driverCoords, routePositions }) => {
   const map = useMap();
+  const lastFitKeyRef = useRef('');
+
   useEffect(() => {
     if (!map) return;
-    if (destCoords && driverCoords && driverCoords.lat && driverCoords.lng) {
-      const bounds = L.latLngBounds([
-        [destCoords.lat, destCoords.lng],
-        [driverCoords.lat, driverCoords.lng]
-      ]);
-      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
-    } else if (Array.isArray(routePositions) && routePositions.length > 1) {
-      const bounds = L.latLngBounds(routePositions);
-      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
-    } else if (destCoords && destCoords.lat && destCoords.lng) {
-      map.setView([destCoords.lat, destCoords.lng], 14);
+
+    if (Array.isArray(routePositions) && routePositions.length > 1) {
+      const first = routePositions[0];
+      const mid = routePositions[Math.floor(routePositions.length / 2)];
+      const last = routePositions[routePositions.length - 1];
+      const routeKey = `route-${routePositions.length}-${Number(first[0]).toFixed(4)},${Number(first[1]).toFixed(4)}-${Number(mid[0]).toFixed(4)}-${Number(last[0]).toFixed(4)},${Number(last[1]).toFixed(4)}`;
+      if (lastFitKeyRef.current !== routeKey) {
+        const bounds = L.latLngBounds(routePositions);
+        map.fitBounds(bounds, { padding: [38, 38], maxZoom: 16, animate: true });
+        lastFitKeyRef.current = routeKey;
+      }
+      return;
     }
-  }, [map, destCoords?.lat, destCoords?.lng, driverCoords?.lat, driverCoords?.lng, routePositions?.length]);
+
+    if (destCoords && driverCoords && driverCoords.lat && driverCoords.lng) {
+      const pairKey = `pair-${Number(destCoords.lat).toFixed(4)},${Number(destCoords.lng).toFixed(4)}-${Number(driverCoords.lat).toFixed(3)},${Number(driverCoords.lng).toFixed(3)}`;
+      if (lastFitKeyRef.current !== pairKey) {
+        const bounds = L.latLngBounds([
+          [destCoords.lat, destCoords.lng],
+          [driverCoords.lat, driverCoords.lng]
+        ]);
+        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
+        lastFitKeyRef.current = pairKey;
+      }
+    } else if (destCoords && destCoords.lat && destCoords.lng) {
+      const destKey = `dest-${Number(destCoords.lat).toFixed(4)},${Number(destCoords.lng).toFixed(4)}`;
+      if (lastFitKeyRef.current !== destKey) {
+        map.setView([destCoords.lat, destCoords.lng], 14);
+        lastFitKeyRef.current = destKey;
+      }
+    }
+  }, [map, destCoords?.lat, destCoords?.lng, driverCoords?.lat, driverCoords?.lng, routePositions]);
   return null;
 };
+
+const warehouseClientIcon = L.divIcon({
+  className: 'custom-client-warehouse-icon',
+  html: `<div style="width:34px;height:34px;background:#1e293b;border:2.5px solid white;border-radius:8px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(0,0,0,0.3);">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>
+    </svg>
+  </div>`,
+  iconSize: [34, 34],
+  iconAnchor: [17, 34],
+  popupAnchor: [0, -34]
+});
 
 const destinationIcon = L.divIcon({
   className: 'custom-destination-marker',
@@ -113,7 +146,7 @@ export const PublicTrackingPage = () => {
   const [feedbackSuccessMsg, setFeedbackSuccessMsg] = useState('');
   const [syncedRoutePath, setSyncedRoutePath] = useState(null);
 
-  const { socket, subscribeToOrder, unsubscribeFromOrder, driverLocations, driverRoutes } = useSocket();
+  const { socket, isConnected, subscribeToOrder, unsubscribeFromOrder, driverLocations, driverRoutes } = useSocket();
 
   const fetchTracking = async (code) => {
     if (!code) return;
@@ -148,10 +181,10 @@ export const PublicTrackingPage = () => {
   }, [trackingNumber]);
 
   useEffect(() => {
-    if (socket && trackingNumber) {
+    if (socket && isConnected && trackingNumber) {
       subscribeToOrder(trackingNumber.trim());
     }
-  }, [socket, trackingNumber]);
+  }, [socket, isConnected, trackingNumber]);
 
   useEffect(() => {
     if (socket) {
@@ -171,7 +204,9 @@ export const PublicTrackingPage = () => {
       });
       socket.on('tracking:driver_route', (routeData) => {
         if (!routeData) return;
-        if (!routeData.tracking_number || routeData.tracking_number === trackingNumber) {
+        const incomingTracking = (routeData.tracking_number || '').trim();
+        const currentTracking = (trackingNumber || '').trim();
+        if (!incomingTracking || incomingTracking === currentTracking) {
           setSyncedRoutePath(Array.isArray(routeData.route_path) && routeData.route_path.length > 1 ? routeData.route_path : null);
         }
       });
@@ -206,9 +241,11 @@ export const PublicTrackingPage = () => {
   })();
 
   const globalDriverRoute = order?.driver_id ? driverRoutes[order.driver_id] : null;
+  const globalRouteTracking = (globalDriverRoute?.tracking_number || '').trim();
+  const orderTracking = (order?.tracking_number || '').trim();
   const routeOverride = syncedRoutePath || (
     globalDriverRoute &&
-    (!globalDriverRoute.tracking_number || globalDriverRoute.tracking_number === order?.tracking_number) &&
+    (!globalRouteTracking || globalRouteTracking === orderTracking) &&
     Array.isArray(globalDriverRoute.route_path) &&
     globalDriverRoute.route_path.length > 1
       ? globalDriverRoute.route_path
@@ -516,6 +553,18 @@ export const PublicTrackingPage = () => {
 
                   {/* Polilínea de Ruta Unificada (Misma geometría vial / simulación que Repartidor y Admin) */}
                   <UnifiedRouteLayer positions={unifiedClientRoute} />
+
+                  {/* Almacén Central de Referencia */}
+                  {unifiedClientRoute.length > 1 && (
+                    <Marker position={[WAREHOUSE.lat, WAREHOUSE.lng]} icon={warehouseClientIcon}>
+                      <Popup>
+                        <div className="text-xs p-1">
+                          <strong className="text-slate-900 block font-semibold">Almacén Central LogiTrack</strong>
+                          <span className="text-slate-600">Punto de despacho — Cabudare Centro</span>
+                        </div>
+                      </Popup>
+                    </Marker>
+                  )}
 
                   {/* Destino */}
                   <Marker

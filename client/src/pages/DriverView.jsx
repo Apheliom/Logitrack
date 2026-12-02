@@ -195,6 +195,7 @@ export const DriverView = () => {
   const simOriginRef = useRef({ lat: WAREHOUSE.lat, lng: WAREHOUSE.lng });
   const simTimerRef = useRef(null);
   const simStepRef = useRef(0);
+  const lastRouteBroadcastRef = useRef('');
 
   const driverId = user?.driver_id || 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
@@ -577,6 +578,7 @@ export const DriverView = () => {
     setSimRoutePath([]);
     setSimActiveOrder(null);
     setDetourBanner(null);
+    lastRouteBroadcastRef.current = '';
     sendDriverRoute({ driver_id: driverId, route_path: [] });
 
     if (lastCoordsRef.current) {
@@ -585,7 +587,14 @@ export const DriverView = () => {
       setStatusMessage(`GPS real restaurado (${lastCoordsRef.current.lat.toFixed(5)}, ${lastCoordsRef.current.lng.toFixed(5)}).`);
     } else {
       setCurrentCoords(null);
-      setStatusMessage('GPS permanente activo: emitiendo señal en tiempo real.');
+      setStatusMessage('GPS en espera: posición de referencia en Almacén Central.');
+      sendDriverGPS({
+        driver_id: driverId,
+        driver_name: user?.full_name || 'Conductor',
+        lat: WAREHOUSE.lat,
+        lng: WAREHOUSE.lng
+      });
+      api.post(`/drivers/${driverId}/location`, { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng }).catch(() => {});
       requestGpsLocation();
     }
   };
@@ -773,6 +782,23 @@ export const DriverView = () => {
     [activeCoords, ...livePendingWaypoints],
     simRoutePath.length > 1 ? simRoutePath : null
   );
+
+  // Mantener sincronizada la ruta en vivo con Admin y Cliente incluso fuera de simulación
+  useEffect(() => {
+    if (!isConnected || !driverId || simRunning || simPreparing || simCompleted || simRoutePath.length > 1) return;
+    if (!Array.isArray(unifiedDriverRoute) || unifiedDriverRoute.length < 2) return;
+
+    const first = unifiedDriverRoute[0];
+    const last = unifiedDriverRoute[unifiedDriverRoute.length - 1];
+    const key = `${unifiedDriverRoute.length}:${first[0].toFixed(4)},${first[1].toFixed(4)}:${last[0].toFixed(4)},${last[1].toFixed(4)}`;
+    if (lastRouteBroadcastRef.current === key) return;
+
+    lastRouteBroadcastRef.current = key;
+    sendDriverRoute({
+      driver_id: driverId,
+      route_path: unifiedDriverRoute.map(([lat, lng]) => ({ lat, lng }))
+    });
+  }, [isConnected, driverId, simRunning, simPreparing, simCompleted, simRoutePath.length, unifiedDriverRoute]);
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8 space-y-6">
@@ -1211,7 +1237,7 @@ export const DriverView = () => {
                       ))}
                   </select>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {simPreparing ? (
                       <button
                         type="button"
@@ -1230,24 +1256,6 @@ export const DriverView = () => {
                         <Square className="w-3.5 h-3.5" />
                         <span>Detener Simulación</span>
                       </button>
-                    ) : simCompleted ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => restartSimulation()}
-                          className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Repetir Simulación</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={stopSimulation}
-                          className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold transition"
-                        >
-                          Volver a GPS Real
-                        </button>
-                      </>
                     ) : (
                       <>
                         <button
@@ -1267,7 +1275,7 @@ export const DriverView = () => {
                           <Navigation className="w-3.5 h-3.5" />
                           <span>Simular Desvío + Recálculo</span>
                         </button>
-                        {simPosition && (
+                        {(simCompleted || simPosition) && (
                           <button
                             type="button"
                             onClick={stopSimulation}
@@ -1542,19 +1550,34 @@ export const DriverView = () => {
                       {order.status !== 'DELIVERED' ? (
                         <div className="flex items-center gap-2">
                           {!simRunning && !simPreparing && !disputeWarning && !isWithinGeofence && order.dest_lat && order.dest_lng && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                startSimulation(order);
-                                const el = document.getElementById('driver-map-section');
-                                if (el) el.scrollIntoView({ behavior: 'smooth' });
-                              }}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold transition"
-                              title="Simular desplazamiento paso a paso a esta entrega"
-                            >
-                              <Play className="w-3 h-3 text-blue-600" />
-                              <span>Simular Ruta</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  startSimulation(order, { simulateDetour: false });
+                                  const el = document.getElementById('driver-map-section');
+                                  if (el) el.scrollIntoView({ behavior: 'smooth' });
+                                }}
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold transition"
+                                title="Simular desplazamiento paso a paso a esta entrega"
+                              >
+                                <Play className="w-3 h-3 text-blue-600" />
+                                <span>Simular Ruta</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  startSimulation(order, { simulateDetour: true });
+                                  const el = document.getElementById('driver-map-section');
+                                  if (el) el.scrollIntoView({ behavior: 'smooth' });
+                                }}
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-700 text-xs font-semibold transition"
+                                title="Simular desvío y recálculo automático hacia esta entrega"
+                              >
+                                <Navigation className="w-3 h-3 text-amber-600" />
+                                <span>Simular Desvío</span>
+                              </button>
+                            </>
                           )}
 
                           {order.status !== 'IN_TRANSIT' && (
