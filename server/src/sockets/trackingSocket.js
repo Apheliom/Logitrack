@@ -2,6 +2,8 @@ const db = require('../config/db');
 
 // Estado en memoria de rutas activas transmitidas por conductores (para sincronizar Driver, Admin y Cliente)
 const activeDriverRoutes = new Map();
+// Registro de sockets activos por driver_id para detectar desconexión real
+const onlineDriverSockets = new Map();
 
 module.exports = (io) => {
   io.on('connection', (socket) => {
@@ -126,8 +128,61 @@ module.exports = (io) => {
       }
     });
 
-    socket.on('disconnect', () => {
+    // Registro de presencia en línea del repartidor
+    socket.on('driver:online', async (data) => {
+      const dId = data?.driver_id;
+      if (!dId) return;
+
+      socket.data.driverId = dId;
+      if (!onlineDriverSockets.has(dId)) {
+        onlineDriverSockets.set(dId, new Set());
+      }
+      onlineDriverSockets.get(dId).add(socket.id);
+
+      try {
+        const drvRes = await db.query(`SELECT status FROM drivers WHERE id = $1`, [dId]);
+        if (drvRes.rows[0]?.status === 'OFFLINE') {
+          const inTransitRes = await db.query(
+            `SELECT 1 FROM orders WHERE assigned_driver_id = $1 AND status = 'IN_TRANSIT' LIMIT 1`,
+            [dId]
+          );
+          const restoredStatus = inTransitRes.rows.length > 0 ? 'ON_DELIVERY' : 'IDLE';
+          await db.query(
+            `UPDATE drivers SET status = $1, is_available = true, updated_at = NOW() WHERE id = $2`,
+            [restoredStatus, dId]
+          );
+          io.emit('driver:status_updated', {
+            driver_id: dId,
+            status: restoredStatus,
+            is_available: true
+          });
+        }
+      } catch (_) {}
+    });
+
+    socket.on('disconnect', async () => {
       console.log(`[Socket.io] Cliente desconectado: ${socket.id}`);
+      const dId = socket.data?.driverId;
+      if (!dId) return;
+
+      const sockSet = onlineDriverSockets.get(dId);
+      if (sockSet) {
+        sockSet.delete(socket.id);
+        if (sockSet.size === 0) {
+          onlineDriverSockets.delete(dId);
+          try {
+            await db.query(
+              `UPDATE drivers SET status = 'OFFLINE', is_available = false, updated_at = NOW() WHERE id = $1`,
+              [dId]
+            );
+            io.emit('driver:status_updated', {
+              driver_id: dId,
+              status: 'OFFLINE',
+              is_available: false
+            });
+          } catch (_) {}
+        }
+      }
     });
   });
 };

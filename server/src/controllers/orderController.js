@@ -254,12 +254,51 @@ const updateOrderStatus = async (req, res) => {
         );
       }
 
+      // Sincronizar estado operativo automático del repartidor
+      let driverStatusSync = null;
+      if (updatedOrder.assigned_driver_id) {
+        if (newStatus === 'IN_TRANSIT') {
+          const drvRes = await client.query(
+            `UPDATE drivers
+             SET status = 'ON_DELIVERY', is_available = true, updated_at = NOW()
+             WHERE id = $1
+             RETURNING id, status, is_available`,
+            [updatedOrder.assigned_driver_id]
+          );
+          driverStatusSync = drvRes.rows[0] || null;
+        } else if (newStatus === 'DELIVERED') {
+          const remRes = await client.query(
+            `SELECT COUNT(*)::int AS pending_count
+             FROM orders
+             WHERE assigned_driver_id = $1 AND status IN ('ASSIGNED', 'IN_TRANSIT')`,
+            [updatedOrder.assigned_driver_id]
+          );
+          if ((remRes.rows[0]?.pending_count || 0) === 0) {
+            const drvRes = await client.query(
+              `UPDATE drivers
+               SET status = 'IDLE', is_available = true, updated_at = NOW()
+               WHERE id = $1 AND status <> 'OFFLINE'
+               RETURNING id, status, is_available`,
+              [updatedOrder.assigned_driver_id]
+            );
+            driverStatusSync = drvRes.rows[0] || null;
+          }
+        }
+      }
+
       await client.query('COMMIT');
 
       // Notificar vía Socket.io
       if (req.app.get('io')) {
         req.app.get('io').emit('order:updated', updatedOrder);
         req.app.get('io').to(`tracking_${updatedOrder.tracking_number}`).emit('tracking:order_update', updatedOrder);
+        if (driverStatusSync) {
+          req.app.get('io').emit('driver:status_updated', {
+            driver_id: driverStatusSync.id,
+            status: driverStatusSync.status,
+            is_available: driverStatusSync.is_available
+          });
+        }
       }
 
       return res.status(200).json({

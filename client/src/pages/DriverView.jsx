@@ -160,7 +160,7 @@ export const DriverView = () => {
   const [gpsActive, setGpsActive] = useState(true);
   const [selectedOrderForSignature, setSelectedOrderForSignature] = useState(null);
   const [statusMessage, setStatusMessage] = useState('GPS permanente activo: emitiendo señal en tiempo real.');
-  const [operationalStatus, setOperationalStatus] = useState(user?.status || 'ON_DELIVERY');
+  const [operationalStatus, setOperationalStatus] = useState(user?.driver_status || user?.status || 'IDLE');
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [disputeWarning, setDisputeWarning] = useState(null);
   const [peerDisputeAlert, setPeerDisputeAlert] = useState(null);
@@ -655,6 +655,8 @@ export const DriverView = () => {
         setAssignedOrders((prev) =>
           prev.map((o) => (o.id === orderId ? { ...o, status: 'IN_TRANSIT' } : o))
         );
+        setOperationalStatus('ON_DELIVERY');
+        setStatusMessage('Estado: En Servicio / En Ruta. Transmitiendo GPS a clientes y central.');
       }
     } catch (err) {
       alert('Error al iniciar entrega: ' + err.message);
@@ -671,6 +673,9 @@ export const DriverView = () => {
       });
 
       if (res.success) {
+        const remainingPending = assignedOrders.filter(
+          (o) => o.id !== selectedOrderForSignature.id && (o.status === 'ASSIGNED' || o.status === 'IN_TRANSIT')
+        ).length;
         setAssignedOrders((prev) =>
           prev.map((o) =>
             o.id === selectedOrderForSignature.id
@@ -679,14 +684,24 @@ export const DriverView = () => {
           )
         );
         setSelectedOrderForSignature(null);
+        if (remainingPending === 0 && operationalStatus !== 'OFFLINE') {
+          setOperationalStatus('IDLE');
+          setStatusMessage('Todas las entregas completadas. Estado actualizado automáticamente a Disponible.');
+        }
       }
     } catch (err) {
       alert('Error al registrar entrega: ' + err.message);
     }
   };
 
+  const hasInTransitOrders = assignedOrders.some((o) => o.status === 'IN_TRANSIT');
+  const isInRoute = operationalStatus === 'ON_DELIVERY' || hasInTransitOrders;
+
   // Cambio de estado operativo por el chofer (En servicio, Disponible, No operativo)
   const handleStatusChange = async (newStatus) => {
+    if (newStatus === 'IDLE' && isInRoute) {
+      return;
+    }
     try {
       setUpdatingStatus(true);
       const res = await api.patch(`/drivers/${driverId}/status`, {
@@ -763,14 +778,26 @@ export const DriverView = () => {
           loadData();
         }
       };
+      const handleDriverStatusUpdated = (data) => {
+        if (data?.driver_id === driverId && data?.status) {
+          setOperationalStatus(data.status);
+        }
+      };
       socket.on('alert:delivery_dispute', handleDispute);
       socket.on('driver:kyc_updated', handleKycUpdated);
+      socket.on('driver:status_updated', handleDriverStatusUpdated);
+
+      if (isConnected && driverId) {
+        socket.emit('driver:online', { driver_id: driverId });
+      }
+
       return () => {
         socket.off('alert:delivery_dispute', handleDispute);
         socket.off('driver:kyc_updated', handleKycUpdated);
+        socket.off('driver:status_updated', handleDriverStatusUpdated);
       };
     }
-  }, [socket, driverId]);
+  }, [socket, isConnected, driverId]);
 
   const activeCoords = simPosition || currentCoords || { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng };
   const livePendingWaypoints = assignedOrders
@@ -1152,10 +1179,13 @@ export const DriverView = () => {
 
             <button
               onClick={() => handleStatusChange('IDLE')}
-              disabled={updatingStatus}
+              disabled={updatingStatus || isInRoute}
+              title={isInRoute ? 'No disponible mientras estás en ruta o con entregas en tránsito' : 'Marcar como disponible en base'}
               className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 border ${operationalStatus === 'IDLE'
                   ? 'bg-blue-600 text-white border-blue-700 shadow-xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  : isInRoute
+                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
             >
               <span className={`w-2 h-2 rounded-full ${operationalStatus === 'IDLE' ? 'bg-white' : 'bg-blue-500'}`} />

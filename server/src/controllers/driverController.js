@@ -107,6 +107,23 @@ const updateDriverStatus = async (req, res) => {
     const { driverId } = req.params;
     const { status, is_available } = req.body;
 
+    if (status === 'IDLE') {
+      const [driverStateRes, inTransitRes] = await Promise.all([
+        db.query(`SELECT status FROM drivers WHERE id = $1`, [driverId]),
+        db.query(
+          `SELECT 1 FROM orders WHERE assigned_driver_id = $1 AND status = 'IN_TRANSIT' LIMIT 1`,
+          [driverId]
+        )
+      ]);
+      const currentStatus = driverStateRes.rows[0]?.status;
+      if (currentStatus === 'ON_DELIVERY' || inTransitRes.rows.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'No puedes cambiar a Disponible mientras estás en ruta o con entregas en tránsito.'
+        });
+      }
+    }
+
     const result = await db.query(
       `UPDATE drivers
        SET status = COALESCE($1, status),
@@ -124,9 +141,18 @@ const updateDriverStatus = async (req, res) => {
       });
     }
 
+    const updated = result.rows[0];
+    if (req.app.get('io')) {
+      req.app.get('io').emit('driver:status_updated', {
+        driver_id: updated.id,
+        status: updated.status,
+        is_available: updated.is_available
+      });
+    }
+
     return res.status(200).json({
       success: true,
-      driver: result.rows[0]
+      driver: updated
     });
   } catch (err) {
     console.error('[DriverController.updateDriverStatus Error]', err);
@@ -271,10 +297,19 @@ const updateDriverAdminProfile = async (req, res) => {
       ]
     );
 
+    const updated = updatedDriver.rows[0];
+    if (updated && req.app.get('io')) {
+      req.app.get('io').emit('driver:status_updated', {
+        driver_id: updated.id,
+        status: updated.status,
+        is_available: updated.is_available
+      });
+    }
+
     return res.status(200).json({
       success: true,
       message: 'Credenciales de acceso y perfil de conductor actualizados con éxito.',
-      driver: updatedDriver.rows[0]
+      driver: updated
     });
   } catch (err) {
     console.error('[DriverController.updateDriverAdminProfile Error]', err);

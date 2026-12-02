@@ -80,6 +80,14 @@ export const AdminDashboard = () => {
             : d
         ));
       });
+      socket.on('driver:status_updated', (data) => {
+        if (!data?.driver_id) return;
+        setDrivers(prev => prev.map(d =>
+          d.id === data.driver_id
+            ? { ...d, status: data.status, is_available: data.is_available }
+            : d
+        ));
+      });
       socket.on('alert:delivery_dispute', (alertData) => {
         setDisputeAlerts(prev => [alertData, ...prev.filter(a => a.order_id !== alertData.order_id)]);
       });
@@ -97,6 +105,8 @@ export const AdminDashboard = () => {
         socket.off('order:created');
         socket.off('order:updated');
         socket.off('route:generated');
+        socket.off('telemetry:driver_location');
+        socket.off('driver:status_updated');
         socket.off('alert:delivery_dispute');
         socket.off('driver:return_acknowledged');
         socket.off('dispute:tip_received');
@@ -426,7 +436,7 @@ export const AdminDashboard = () => {
           <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs">
             <h3 className="text-sm font-bold text-slate-900 mb-3 flex items-center justify-between">
               <span>Estado de Conductores</span>
-              <span className="text-[11px] font-normal text-slate-500">({drivers.length} activos)</span>
+              <span className="text-[11px] font-normal text-slate-500">({drivers.filter(d => d.status !== 'OFFLINE' && d.status !== 'OFF_DUTY').length} activos)</span>
             </h3>
             <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
               {drivers.map(d => (
@@ -435,8 +445,18 @@ export const AdminDashboard = () => {
                     <div className="text-xs font-bold text-slate-900 truncate">{d.full_name}</div>
                     <div className="text-[11px] text-slate-500">{d.vehicle_type} · {d.license_plate}</div>
                   </div>
-                  <span className={`shrink-0 text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${d.status === 'ON_DELIVERY' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
-                    {d.status === 'ON_DELIVERY' ? 'En ruta' : 'Disponible'}
+                  <span className={`shrink-0 text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                    d.status === 'ON_DELIVERY'
+                      ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                      : d.status === 'OFFLINE' || d.status === 'OFF_DUTY'
+                        ? 'bg-slate-100 text-slate-600 border-slate-300'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}>
+                    {d.status === 'ON_DELIVERY'
+                      ? 'En ruta'
+                      : d.status === 'OFFLINE' || d.status === 'OFF_DUTY'
+                        ? 'No operativo'
+                        : 'Disponible'}
                   </span>
                 </div>
               ))}

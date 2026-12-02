@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api/client';
+import { useSocket } from '../context/SocketContext';
 import {
   Truck, User, Phone, Star, CheckCircle2, Clock,
   Edit3, MessageSquare, AlertCircle, RotateCw, X,
@@ -23,6 +24,7 @@ export const AdminDriversPage = () => {
   const [kycNotes, setKycNotes] = useState('');
   const [kycActionLoading, setKycActionLoading] = useState(false);
   const [kycMsg, setKycMsg] = useState(null);
+  const { socket } = useSocket();
 
   // Formulario de edición
   const [formData, setFormData] = useState({
@@ -80,6 +82,22 @@ export const AdminDriversPage = () => {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleDriverStatus = (data) => {
+      if (!data?.driver_id) return;
+      setDrivers(prev => prev.map(d =>
+        d.id === data.driver_id
+          ? { ...d, status: data.status, is_available: data.is_available }
+          : d
+      ));
+    };
+    socket.on('driver:status_updated', handleDriverStatus);
+    return () => {
+      socket.off('driver:status_updated', handleDriverStatus);
+    };
+  }, [socket]);
 
   const openEditModal = (driver) => {
     setEditingDriver(driver);
@@ -223,11 +241,19 @@ export const AdminDriversPage = () => {
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                         driver.status === 'ON_DELIVERY'
                           ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                          : (driver.status === 'IDLE' || driver.status === 'AVAILABLE' || driver.is_available)
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                          : driver.status === 'OFFLINE' || driver.status === 'OFF_DUTY'
+                            ? 'bg-slate-100 text-slate-600 border-slate-200'
+                            : (driver.status === 'IDLE' || driver.status === 'AVAILABLE' || driver.is_available)
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
                       }`}>
-                        {driver.status === 'ON_DELIVERY' ? 'En ruta' : (driver.status === 'IDLE' || driver.status === 'AVAILABLE' || driver.is_available) ? 'Disponible' : 'Inactivo'}
+                        {driver.status === 'ON_DELIVERY'
+                          ? 'En ruta'
+                          : driver.status === 'OFFLINE' || driver.status === 'OFF_DUTY'
+                            ? 'No operativo'
+                            : (driver.status === 'IDLE' || driver.status === 'AVAILABLE' || driver.is_available)
+                              ? 'Disponible'
+                              : 'No operativo'}
                       </span>
 
                       {/* Badge KYC */}
