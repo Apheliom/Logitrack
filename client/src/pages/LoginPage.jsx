@@ -37,21 +37,66 @@ export const LoginPage = () => {
   const handleQuickLogin = (demoEmail, demoPass) => doLogin(null, demoEmail, demoPass);
 
   return (
-    <div className="min-h-screen bg-slate-100/80 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="inline-block">
-          <LogiTrackLogo size="lg" variant="full" />
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-[#FFFBF7]">
+      {/* Panel Izquierdo: Identidad Naranja Express */}
+      <div
+        className="bg-gradient-to-br from-orange-600 via-orange-500 to-amber-600 text-white p-7 sm:p-12 lg:p-14 flex flex-col justify-between relative overflow-hidden"
+        style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.16) 1px, transparent 1px), linear-gradient(135deg, #ea580c 0%, #f97316 52%, #d97706 100%)', backgroundSize: '22px 22px, 100% 100%' }}
+      >
+        <div className="relative z-10">
+          <LogiTrackLogo size="lg" variant="full" dark={true} className="bg-slate-950/85 backdrop-blur-xs px-3.5 py-2 rounded-2xl inline-flex border border-white/15 shadow-md" />
         </div>
-        <h2 className="mt-4 text-2xl font-bold text-slate-900 tracking-tight">
-          Control de Despacho & Telemetría
-        </h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Plataforma web de logística para implantación de sistemas
-        </p>
+
+        <div className="relative z-10 my-8 lg:my-10 space-y-5 max-w-md">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-950/25 border border-white/25 text-[11px] sm:text-xs font-bold">
+            <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
+            <span>Red Operativa Cabudare · En Línea</span>
+          </div>
+          <h1 className="text-2xl sm:text-4xl font-extrabold leading-tight tracking-tight">
+            Despacho ágil, rastreo exacto y entrega verificada.
+          </h1>
+          <p className="text-xs sm:text-sm text-orange-50/90 leading-relaxed">
+            Control integral de flota en tiempo real, recálculo de rutas por calles y prueba digital de entrega con geocerca.
+          </p>
+
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-3 pt-1">
+            <div className="bg-slate-950/20 border border-white/20 rounded-2xl p-3 sm:p-3.5">
+              <div className="text-lg sm:text-2xl font-extrabold tabular-nums">99.2%</div>
+              <div className="text-[10px] sm:text-[11px] text-orange-100">SLA Entregas</div>
+            </div>
+            <div className="bg-slate-950/20 border border-white/20 rounded-2xl p-3 sm:p-3.5">
+              <div className="text-lg sm:text-2xl font-extrabold tabular-nums">&lt;18m</div>
+              <div className="text-[10px] sm:text-[11px] text-orange-100">Tiempo Medio</div>
+            </div>
+            <div className="bg-slate-950/20 border border-white/20 rounded-2xl p-3 sm:p-3.5">
+              <div className="text-lg sm:text-2xl font-extrabold tabular-nums">100m</div>
+              <div className="text-[10px] sm:text-[11px] text-orange-100">Geocerca POD</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10 text-[11px] text-orange-100/90 flex items-center justify-between border-t border-white/20 pt-4">
+          <span>LogiTrack Express · Telemetría & Despacho</span>
+          <Link to="/store" className="font-bold text-white hover:underline">
+            Ir a Tienda Express
+          </Link>
+        </div>
       </div>
 
-      <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md px-4">
-        <div className="bg-white py-8 px-6 sm:px-8 border border-slate-200/90 rounded-3xl shadow-sm space-y-6">
+      {/* Panel Derecho: Formulario Limpio */}
+      <div className="flex items-center justify-center p-5 sm:p-10 lg:p-12">
+        <div className="w-full max-w-md bg-white border border-orange-100/90 rounded-3xl p-6 sm:p-9 shadow-elevated space-y-6">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-orange-600">
+              Acceso al Portal
+            </span>
+            <h2 className="mt-1 text-2xl font-extrabold text-slate-900 tracking-tight">
+              Iniciar Sesión
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Ingresa tus credenciales o prueba un rol demostrativo.
+            </p>
+          </div>
 
           {error && (
             <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
@@ -62,7 +107,7 @@ export const LoginPage = () => {
 
           <form onSubmit={doLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 Correo Electrónico
               </label>
               <div className="relative">
@@ -73,13 +118,13 @@ export const LoginPage = () => {
                   placeholder="admin@logitrack.com"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/25 focus:border-orange-500 transition font-medium"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 Contraseña
               </label>
               <div className="relative">
@@ -90,7 +135,7 @@ export const LoginPage = () => {
                   placeholder="••••••••"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/25 focus:border-orange-500 transition font-medium"
                 />
               </div>
             </div>
@@ -98,9 +143,9 @@ export const LoginPage = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition shadow-xs"
+              className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white font-bold text-sm rounded-xl transition shadow-sm"
             >
-              <span>{loading ? 'Validando credenciales...' : 'Iniciar Sesión'}</span>
+              <span>{loading ? 'Validando credenciales...' : 'Ingresar al Sistema'}</span>
               {!loading && <ArrowRight className="w-4 h-4" strokeWidth={2} />}
             </button>
           </form>
@@ -109,7 +154,7 @@ export const LoginPage = () => {
           <div className="pt-4 border-t border-slate-100 space-y-3">
             <div className="flex items-center justify-center">
               <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                Acceso Rápido por Rol (Demostración)
+                Acceso Rápido por Rol
               </span>
             </div>
 
@@ -118,50 +163,49 @@ export const LoginPage = () => {
                 type="button"
                 onClick={() => handleQuickLogin('admin@logitrack.com', 'Password123!')}
                 disabled={loading}
-                className="p-3 bg-blue-50/70 border border-blue-200 hover:bg-blue-100/70 rounded-2xl text-left transition disabled:opacity-50 group"
+                className="p-2.5 sm:p-3 bg-orange-50 border border-orange-200 hover:bg-orange-100 rounded-2xl text-left transition disabled:opacity-50"
               >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <Shield className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span className="text-xs font-bold text-blue-900">Admin</span>
+                <div className="flex items-center gap-1.5 mb-0.5">
+                  <Shield className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                  <span className="text-xs font-bold text-orange-900">Admin</span>
                 </div>
-                <span className="text-[10px] text-blue-600 block leading-tight">Despacho</span>
+                <span className="text-[10px] text-orange-700 block leading-tight">Despacho</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleQuickLogin('driver1@logitrack.com', 'Password123!')}
                 disabled={loading}
-                className="p-3 bg-emerald-50/70 border border-emerald-200 hover:bg-emerald-100/70 rounded-2xl text-left transition disabled:opacity-50 group"
+                className="p-2.5 sm:p-3 bg-emerald-50/80 border border-emerald-200 hover:bg-emerald-100/80 rounded-2xl text-left transition disabled:opacity-50"
               >
-                <div className="flex items-center gap-1.5 mb-1">
+                <div className="flex items-center gap-1.5 mb-0.5">
                   <Navigation className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span className="text-xs font-bold text-emerald-900">Repartidor</span>
+                  <span className="text-xs font-bold text-emerald-900 truncate">Chofer</span>
                 </div>
-                <span className="text-[10px] text-emerald-600 block leading-tight">Ruta GPS</span>
+                <span className="text-[10px] text-emerald-700 block leading-tight">Ruta GPS</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleQuickLogin('cliente@logitrack.com', 'Password123!')}
                 disabled={loading}
-                className="p-3 bg-purple-50/70 border border-purple-200 hover:bg-purple-100/70 rounded-2xl text-left transition disabled:opacity-50 group"
+                className="p-2.5 sm:p-3 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-2xl text-left transition disabled:opacity-50"
               >
-                <div className="flex items-center gap-1.5 mb-1">
-                  <UserCheck className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                  <span className="text-xs font-bold text-purple-900">Cliente</span>
+                <div className="flex items-center gap-1.5 mb-0.5">
+                  <UserCheck className="w-3.5 h-3.5 text-slate-700 shrink-0" />
+                  <span className="text-xs font-bold text-slate-900">Cliente</span>
                 </div>
-                <span className="text-[10px] text-purple-600 block leading-tight">Tienda</span>
+                <span className="text-[10px] text-slate-600 block leading-tight">Tienda</span>
               </button>
             </div>
           </div>
 
           <p className="text-center text-xs text-slate-500">
             ¿Deseas una nueva cuenta?{' '}
-            <Link to="/register" className="font-bold text-blue-600 hover:text-blue-700 hover:underline">
+            <Link to="/register" className="font-bold text-orange-600 hover:text-orange-700 hover:underline">
               Crear cuenta de cliente
             </Link>
           </p>
-
         </div>
       </div>
     </div>

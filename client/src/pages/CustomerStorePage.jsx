@@ -402,8 +402,8 @@ export const CustomerStorePage = () => {
       {/* Header Store Banner */}
       <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-10 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="max-w-2xl space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200/70 text-blue-700 text-xs font-bold">
-            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-50 border border-orange-200/70 text-orange-700 text-xs font-bold">
+            <Sparkles className="w-3.5 h-3.5 text-orange-600" />
             <span>Tienda Express · Carrito Guardado en Tiempo Real</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
@@ -416,12 +416,12 @@ export const CustomerStorePage = () => {
 
         <button
           onClick={() => setCartOpen(true)}
-          className="flex items-center gap-2.5 px-6 py-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold text-sm shadow-sm transition self-start md:self-auto"
+          className="flex items-center gap-2.5 px-6 py-3.5 bg-orange-600 hover:bg-orange-700 text-white rounded-2xl font-bold text-sm shadow-sm transition self-start md:self-auto"
         >
           <ShoppingBag className="w-4 h-4" />
           <span>Mi Carrito ({totalItems})</span>
           {totalPrice > 0 && (
-            <span className="bg-blue-800 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">
+            <span className="bg-orange-800 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">
               ${totalPrice.toFixed(2)}
             </span>
           )}
@@ -507,7 +507,7 @@ export const CustomerStorePage = () => {
                     <button
                       type="button"
                       onClick={() => setSelectedProduct(product)}
-                      className="font-bold text-slate-900 hover:text-blue-600 text-base leading-snug text-left transition"
+                      className="font-bold text-slate-900 hover:text-orange-600 text-base leading-snug text-left transition"
                     >
                       {product.name}
                     </button>
@@ -528,7 +528,7 @@ export const CustomerStorePage = () => {
                     <button
                       type="button"
                       onClick={() => setSelectedProduct(product)}
-                      className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-blue-600 transition"
+                      className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-orange-600 transition"
                       title="Ver información completa del producto"
                     >
                       <Eye className="w-4 h-4" />
@@ -538,7 +538,7 @@ export const CustomerStorePage = () => {
                       <button
                         type="button"
                         onClick={() => addToCart(product.id, 1)}
-                        className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition shadow-xs"
+                        className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-orange-600 text-white rounded-xl text-xs font-bold transition shadow-xs"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Agregar</span>
@@ -558,7 +558,7 @@ export const CustomerStorePage = () => {
                         <button
                           type="button"
                           onClick={() => setCartItemQuantity(product.id, qty + 1)}
-                          className="w-7 h-7 flex items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition shadow-2xs"
+                          className="w-7 h-7 flex items-center justify-center rounded-lg bg-orange-600 text-white hover:bg-orange-700 transition shadow-2xs"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -610,12 +610,12 @@ export const CustomerStorePage = () => {
       <button
         type="button"
         onClick={() => setCartOpen(true)}
-        className="md:hidden fixed bottom-5 right-4 z-40 flex items-center gap-2 px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold text-xs shadow-lg border border-blue-500 transition"
+        className="md:hidden fixed bottom-5 right-4 z-40 flex items-center gap-2 px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white rounded-2xl font-bold text-xs shadow-lg border border-orange-500 transition"
       >
         <ShoppingBag className="w-4 h-4" />
         <span>Carrito ({totalItems})</span>
         {totalItems > 0 && (
-          <span className="bg-white text-blue-700 px-1.5 py-0.5 rounded-full text-[10px] font-bold">
+          <span className="bg-white text-orange-700 px-1.5 py-0.5 rounded-full text-[10px] font-bold">
             ${totalPrice.toFixed(2)}
           </span>
         )}
@@ -649,7 +649,7 @@ export const CustomerStorePage = () => {
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2">
                 <div className="text-xs font-bold text-slate-800 flex justify-between">
                   <span>Productos ({totalItems}):</span>
-                  <span className="text-sm font-mono text-blue-600">${totalPrice.toFixed(2)} USD</span>
+                  <span className="text-sm font-mono text-orange-600">${totalPrice.toFixed(2)} USD</span>
                 </div>
                 <div className="text-[11px] text-slate-500 max-h-24 overflow-y-auto space-y-1">
                   {resolvedCartItems.map((it) => (
@@ -671,7 +671,7 @@ export const CustomerStorePage = () => {
                     type="text"
                     required
                     placeholder="Ej. Ana Gómez"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:border-orange-500"
                     value={customerData.client_name}
                     onChange={(e) => setCustomerData({ ...customerData, client_name: e.target.value })}
                   />
@@ -684,7 +684,7 @@ export const CustomerStorePage = () => {
                     type="text"
                     required
                     placeholder="+58 414 000 0000"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:border-orange-500"
                     value={customerData.client_phone}
                     onChange={(e) => setCustomerData({ ...customerData, client_phone: e.target.value })}
                   />
@@ -709,7 +709,7 @@ export const CustomerStorePage = () => {
                   type="button"
                   onClick={handleDetectGPS}
                   disabled={locatingGps}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-60"
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-60"
                 >
                   <Navigation className={`w-4 h-4 ${locatingGps ? 'animate-spin' : ''}`} />
                   <span>{locatingGps ? 'Obteniendo ubicación exacta...' : 'Obtener Ubicación Automática'}</span>
@@ -736,7 +736,7 @@ export const CustomerStorePage = () => {
                   <input
                     type="text"
                     placeholder="https://maps.google.com/... o 10.0512, -69.3241"
-                    className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-900 text-xs focus:ring-1 focus:ring-blue-500 focus:outline-none placeholder:text-slate-400 font-mono"
+                    className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-900 text-xs focus:ring-1 focus:ring-orange-500 focus:outline-none placeholder:text-slate-400 font-mono"
                     onChange={handleGoogleMapsInputChange}
                   />
                 </div>
@@ -753,7 +753,7 @@ export const CustomerStorePage = () => {
                   Prioridad del Despacho
                 </label>
                 <select
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:border-orange-500"
                   value={customerData.priority}
                   onChange={(e) => setCustomerData({ ...customerData, priority: e.target.value })}
                 >
@@ -774,7 +774,7 @@ export const CustomerStorePage = () => {
                 <button
                   type="submit"
                   disabled={loading || totalItems === 0 || !customerData.dest_lat || !customerData.dest_lng || !customerData.delivery_address}
-                  className="flex items-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-5 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold shadow-xs transition disabled:opacity-50"
                 >
                   <span>{loading ? 'Confirmando...' : 'Confirmar Pedido y Rastrear'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />

@@ -18,7 +18,7 @@ L.Icon.Default.mergeOptions({
 });
 
 // Marcadores vectoriales en SVG puro (CERO EMOJIS)
-const createStopMarker = (number, color = '#2563eb') => {
+const createStopMarker = (number, color = '#ea580c') => {
   return L.divIcon({
     className: 'custom-stop-marker',
     html: `
@@ -338,7 +338,7 @@ export const LiveFleetMap = ({
         <Marker position={depotCoords} icon={createDepotMarker()}>
           <Popup>
             <div className="p-1">
-              <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider block">
+              <span className="text-[10px] font-bold text-orange-600 uppercase tracking-wider block">
                 Base Operativa
               </span>
               <strong className="text-slate-900 text-sm font-semibold block mt-0.5">
@@ -410,7 +410,7 @@ export const LiveFleetMap = ({
               <Popup>
                 <div className="p-1 text-slate-800">
                   <div className="flex items-center justify-between gap-3 pb-1 border-b border-slate-100">
-                    <span className="text-[10px] font-mono font-semibold text-blue-600">
+                    <span className="text-[10px] font-mono font-semibold text-orange-600">
                       {order.tracking_number}
                     </span>
                     <span
@@ -451,7 +451,7 @@ export const LiveFleetMap = ({
                   {order.driver_name && (
                     <div className="text-[10px] text-slate-500 flex items-center justify-between mt-0.5">
                       <span>Chofer:</span>
-                      <span className="font-semibold text-blue-700">{order.driver_name}</span>
+                      <span className="font-semibold text-orange-700">{order.driver_name}</span>
                     </div>
                   )}
                 </div>

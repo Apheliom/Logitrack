@@ -46,7 +46,7 @@ export function App() {
     <BrowserRouter>
       <AuthProvider>
         <SocketProvider>
-          <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col font-sans antialiased">
+          <div className="min-h-screen bg-[#FFFBF7] text-slate-900 flex flex-col font-sans antialiased overflow-x-hidden">
             <Navbar />
             <main className="flex-1">
               <Routes>

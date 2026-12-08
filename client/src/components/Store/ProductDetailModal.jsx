@@ -53,7 +53,7 @@ export const ProductDetailModal = ({
             className="max-h-full max-w-full w-auto h-auto object-contain rounded-xl shadow-2xs"
           />
           <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-xs px-3 py-1 rounded-full text-[11px] font-bold text-slate-800 border border-slate-200 flex items-center gap-1.5 shadow-xs">
-            <Tag className="w-3 h-3 text-blue-600" />
+            <Tag className="w-3 h-3 text-orange-600" />
             <span>{product.category}</span>
           </div>
 
@@ -85,7 +85,7 @@ export const ProductDetailModal = ({
 
           <div className="space-y-3 pr-6">
             <div>
-              <span className="text-[10px] uppercase tracking-wider font-bold text-blue-600">
+              <span className="text-[10px] uppercase tracking-wider font-bold text-orange-600">
                 Ficha Técnica del Producto
               </span>
               <h2 className="text-xl font-bold text-slate-900 leading-snug mt-0.5">
@@ -109,14 +109,14 @@ export const ProductDetailModal = ({
                 <PackageCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>Stock: {product.stock ?? 50} uds.</span>
               </div>
-              <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200/80 text-blue-800 flex items-center gap-1.5 font-semibold">
-                <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+              <div className="p-2.5 rounded-xl bg-orange-50/70 border border-orange-200/80 text-orange-800 flex items-center gap-1.5 font-semibold">
+                <ShieldCheck className="w-4 h-4 text-orange-600 shrink-0" />
                 <span>Entrega Verificada GPS</span>
               </div>
             </div>
 
             {currentQtyInCart > 0 && (
-              <div className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-xl">
+              <div className="text-[11px] font-semibold text-orange-700 bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-xl">
                 Ya tienes {currentQtyInCart} {currentQtyInCart === 1 ? 'unidad' : 'unidades'} en tu carrito.
               </div>
             )}
@@ -140,7 +140,7 @@ export const ProductDetailModal = ({
                 <button
                   type="button"
                   onClick={() => setSelectedQty((q) => Math.min(product.stock || 99, q + 1))}
-                  className="w-8 h-8 flex items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition shadow-2xs"
+                  className="w-8 h-8 flex items-center justify-center rounded-lg bg-orange-600 text-white hover:bg-orange-700 transition shadow-2xs"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
@@ -150,7 +150,7 @@ export const ProductDetailModal = ({
             <button
               type="button"
               onClick={handleConfirmAdd}
-              className="w-full py-3 px-4 bg-slate-900 hover:bg-blue-600 text-white rounded-2xl text-xs font-bold uppercase tracking-wider transition shadow-sm flex items-center justify-center gap-2"
+              className="w-full py-3 px-4 bg-slate-900 hover:bg-orange-600 text-white rounded-2xl text-xs font-bold uppercase tracking-wider transition shadow-sm flex items-center justify-center gap-2"
             >
               <ShoppingBag className="w-4 h-4" />
               <span>

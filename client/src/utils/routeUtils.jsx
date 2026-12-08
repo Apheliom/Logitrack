@@ -448,7 +448,7 @@ export const UnifiedRouteLayer = ({ positions = [] }) => {
       <Polyline
         positions={positions}
         pathOptions={{
-          color: '#2563eb',
+          color: '#ea580c',
           weight: 4.5,
           opacity: 0.95,
           lineCap: 'round',

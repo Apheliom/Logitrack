@@ -91,12 +91,12 @@ export const RegisterPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100/80 flex flex-col justify-center py-10 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-xl text-center">
+    <div className="min-h-screen bg-[#FFFBF7] flex flex-col justify-center py-8 sm:py-10 sm:px-6 lg:px-8">
+      <div className="sm:mx-auto sm:w-full sm:max-w-xl text-center px-4">
         <div className="inline-block">
           <LogiTrackLogo size="lg" variant="full" />
         </div>
-        <h2 className="mt-4 text-2xl font-bold text-slate-900 tracking-tight">
+        <h2 className="mt-4 text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
           Registro en Plataforma Logística
         </h2>
         <p className="mt-1 text-xs text-slate-500">
@@ -104,8 +104,8 @@ export const RegisterPage = () => {
         </p>
       </div>
 
-      <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-xl px-4">
-        <div className="bg-white py-8 px-6 sm:px-8 border border-slate-200/90 rounded-3xl shadow-sm space-y-6">
+      <div className="mt-5 sm:mt-6 sm:mx-auto sm:w-full sm:max-w-xl px-4">
+        <div className="bg-white py-6 sm:py-8 px-5 sm:px-8 border border-orange-100/90 rounded-3xl shadow-elevated space-y-6">
 
           {error && (
             <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
@@ -134,7 +134,7 @@ export const RegisterPage = () => {
                     placeholder="Ej. Roberto Sánchez"
                     value={formData.full_name}
                     onChange={e => set('full_name', e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition font-medium"
                   />
                 </div>
               </div>
@@ -151,7 +151,7 @@ export const RegisterPage = () => {
                     placeholder="usuario@logitrack.com"
                     value={formData.email}
                     onChange={e => set('email', e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition font-medium"
                   />
                 </div>
               </div>
@@ -169,7 +169,7 @@ export const RegisterPage = () => {
                       placeholder="Mínimo 6 caracteres"
                       value={formData.password}
                       onChange={e => set('password', e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition font-medium"
                     />
                   </div>
                 </div>
@@ -185,7 +185,7 @@ export const RegisterPage = () => {
                       placeholder="+58 412 0000000"
                       value={formData.phone}
                       onChange={e => set('phone', e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-medium"
+                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition font-medium"
                     />
                   </div>
                 </div>
@@ -198,7 +198,7 @@ export const RegisterPage = () => {
                 <select
                   value={formData.role}
                   onChange={e => set('role', e.target.value)}
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
                 >
                   <option value="CLIENT">Cliente (Comprador & Destinatario)</option>
                   <option value="DRIVER">Repartidor (Conductor de Flota)</option>
@@ -208,12 +208,12 @@ export const RegisterPage = () => {
 
             {/* Sección Vehículo para Conductor */}
             {formData.role === 'DRIVER' && (
-              <div className="p-4 bg-blue-50/60 border border-blue-100 rounded-2xl space-y-3 animate-in fade-in">
-                <div className="flex items-center gap-2 text-blue-700 font-bold text-xs uppercase tracking-wider">
+              <div className="p-4 bg-orange-50/60 border border-orange-200/70 rounded-2xl space-y-3 animate-in fade-in">
+                <div className="flex items-center gap-2 text-orange-700 font-bold text-xs uppercase tracking-wider">
                   <Truck className="w-4 h-4" />
                   <span>Datos Operativos de la Unidad</span>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                       Tipo de Vehículo
@@ -221,7 +221,7 @@ export const RegisterPage = () => {
                     <select
                       value={formData.vehicle_type}
                       onChange={e => set('vehicle_type', e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-blue-500/20"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-orange-500/20"
                     >
                       <option value="MOTORCYCLE">Motocicleta</option>
                       <option value="VAN">Furgoneta</option>
@@ -238,7 +238,7 @@ export const RegisterPage = () => {
                       placeholder="ABC-123"
                       value={formData.license_plate}
                       onChange={e => set('license_plate', e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-blue-500/20"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-orange-500/20"
                     />
                   </div>
                 </div>
@@ -249,7 +249,7 @@ export const RegisterPage = () => {
             <div className="space-y-3 pt-2">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-orange-600" />
                   <span>2. Validación de Identidad KYC</span>
                 </h3>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${formData.role === 'DRIVER' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>
@@ -287,7 +287,7 @@ export const RegisterPage = () => {
                     <button
                       type="button"
                       onClick={() => openKycModal('SELFIE')}
-                      className="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition shadow-xs"
+                      className="w-full py-2.5 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition shadow-xs"
                     >
                       <Camera className="w-4 h-4" />
                       <span>Iniciar Cámara Facial</span>
@@ -337,7 +337,7 @@ export const RegisterPage = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm rounded-xl transition shadow-sm flex items-center justify-center gap-2"
+              className="w-full py-3 bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white font-bold text-sm rounded-xl transition shadow-sm flex items-center justify-center gap-2"
             >
               <span>{loading ? 'Creando cuenta...' : 'Completar Registro'}</span>
               {!loading && <ArrowRight className="w-4 h-4" />}
@@ -346,7 +346,7 @@ export const RegisterPage = () => {
 
           <p className="text-center text-xs text-slate-500">
             ¿Ya tienes cuenta creada?{' '}
-            <Link to="/login" className="text-blue-600 hover:text-blue-700 font-bold">
+            <Link to="/login" className="text-orange-600 hover:text-orange-700 font-bold">
               Iniciar Sesión
             </Link>
           </p>

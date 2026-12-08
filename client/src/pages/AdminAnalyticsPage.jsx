@@ -58,7 +58,7 @@ export const AdminAnalyticsPage = () => {
       {/* Header */}
       <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-bold text-blue-600 uppercase tracking-wider block">
+          <span className="text-xs font-bold text-orange-600 uppercase tracking-wider block">
             Módulo de Inteligencia Operativa
           </span>
           <h1 className="text-2xl font-bold text-slate-900 mt-1">
@@ -114,7 +114,7 @@ export const AdminAnalyticsPage = () => {
       <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+            <div className="p-2 bg-orange-50 text-orange-600 rounded-xl">
               <Award className="w-5 h-5" />
             </div>
             <div>
@@ -208,7 +208,7 @@ export const AdminAnalyticsPage = () => {
                     <td className="px-6 py-4 font-mono text-slate-500 text-[11px] whitespace-nowrap">
                       {new Date(log.created_at).toLocaleString()}
                     </td>
-                    <td className="px-6 py-4 font-mono font-bold text-blue-600">
+                    <td className="px-6 py-4 font-mono font-bold text-orange-600">
                       {log.tracking_number || log.order_id?.slice(0, 8)}
                     </td>
                     <td className="px-6 py-4">

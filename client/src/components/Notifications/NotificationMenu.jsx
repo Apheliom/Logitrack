@@ -13,7 +13,7 @@ import {
   X
 } from 'lucide-react';
 
-export const NotificationMenu = () => {
+export const NotificationMenu = ({ dark = false }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -137,7 +137,7 @@ export const NotificationMenu = () => {
       case 'ALERT':
         return <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />;
       case 'ORDER':
-        return <Package className="w-4 h-4 text-blue-600 shrink-0" />;
+        return <Package className="w-4 h-4 text-orange-600 shrink-0" />;
       case 'STATUS':
         return <Truck className="w-4 h-4 text-emerald-600 shrink-0" />;
       default:
@@ -155,8 +155,10 @@ export const NotificationMenu = () => {
         }}
         className={`relative p-2 rounded-xl border transition-all ${
           isOpen
-            ? 'bg-blue-50 border-blue-300 text-blue-600 shadow-2xs'
-            : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 shadow-2xs'
+            ? 'bg-orange-600 border-orange-500 text-white shadow-2xs'
+            : dark
+              ? 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800 shadow-2xs'
+              : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 shadow-2xs'
         }`}
         title="Centro de Notificaciones"
       >
@@ -187,7 +189,7 @@ export const NotificationMenu = () => {
             {unreadCount > 0 && (
               <button
                 onClick={handleMarkAllRead}
-                className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 transition"
+                className="text-[11px] font-semibold text-orange-600 hover:text-orange-800 flex items-center gap-1 transition"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
                 <span>Marcar leídas</span>
@@ -199,7 +201,7 @@ export const NotificationMenu = () => {
           <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 text-xs">
             {loading && notifications.length === 0 ? (
               <div className="p-8 text-center text-slate-400">
-                <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                <div className="w-5 h-5 border-2 border-orange-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                 <span>Cargando notificaciones...</span>
               </div>
             ) : notifications.length === 0 ? (
@@ -214,7 +216,7 @@ export const NotificationMenu = () => {
                   key={n.id}
                   onClick={() => !n.is_read && handleMarkAsRead(n.id)}
                   className={`p-3.5 flex items-start gap-3 transition-colors cursor-pointer ${
-                    !n.is_read ? 'bg-blue-50/40 hover:bg-blue-50/70' : 'bg-white hover:bg-slate-50'
+                    !n.is_read ? 'bg-orange-50/40 hover:bg-orange-50/70' : 'bg-white hover:bg-slate-50'
                   }`}
                 >
                   <div className={`p-2 rounded-xl mt-0.5 border ${
@@ -224,7 +226,7 @@ export const NotificationMenu = () => {
                       ? 'bg-amber-50 border-amber-200'
                       : n.type === 'STATUS'
                       ? 'bg-emerald-50 border-emerald-200'
-                      : 'bg-blue-50 border-blue-200'
+                      : 'bg-orange-50 border-orange-200'
                   }`}>
                     {getNotifIcon(n.type)}
                   </div>
@@ -251,7 +253,7 @@ export const NotificationMenu = () => {
                       {!n.is_read && (
                         <button
                           onClick={(e) => handleMarkAsRead(n.id, e)}
-                          className="text-slate-400 hover:text-blue-600 flex items-center gap-0.5 transition"
+                          className="text-slate-400 hover:text-orange-600 flex items-center gap-0.5 transition"
                         >
                           <Check className="w-3 h-3" />
                           <span>Leída</span>

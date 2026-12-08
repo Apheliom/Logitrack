@@ -194,7 +194,7 @@ export const AdminProductsPage = () => {
       {/* Cabecera */}
       <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-[11px] font-bold text-blue-600 uppercase tracking-wider">
+          <span className="text-[11px] font-bold text-orange-600 uppercase tracking-wider">
             Gestión Dinámica de Tienda Express
           </span>
           <h1 className="text-2xl font-bold text-slate-900 mt-1">
@@ -215,7 +215,7 @@ export const AdminProductsPage = () => {
           </button>
           <button
             onClick={openCreateModal}
-            className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-bold transition shadow-sm"
+            className="flex items-center gap-2 px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-2xl text-xs font-bold transition shadow-sm"
           >
             <Plus className="w-4 h-4" />
             <span>Agregar Producto</span>
@@ -288,7 +288,7 @@ export const AdminProductsPage = () => {
                       >
                         {prod.is_active ? 'Activo en Tienda' : 'Oculto'}
                       </span>
-                      <span className="text-[11px] font-mono font-bold text-blue-600">
+                      <span className="text-[11px] font-mono font-bold text-orange-600">
                         ${Number(prod.price).toFixed(2)} USD
                       </span>
                     </div>
@@ -312,7 +312,7 @@ export const AdminProductsPage = () => {
                   </button>
                   <button
                     onClick={() => openEditModal(prod)}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-blue-600 text-white text-xs font-bold transition shadow-xs"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-orange-600 text-white text-xs font-bold transition shadow-xs"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>Editar</span>
@@ -344,7 +344,7 @@ export const AdminProductsPage = () => {
             </button>
 
             <div className="mb-5">
-              <span className="text-[11px] font-bold text-blue-600 uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-orange-600 uppercase tracking-wider">
                 {editingProduct ? 'Modificar Artículo' : 'Nuevo Artículo para la Tienda'}
               </span>
               <h3 className="text-lg font-bold text-slate-900 mt-0.5">
@@ -374,7 +374,7 @@ export const AdminProductsPage = () => {
                   placeholder="Ej. Mouse Gamer Inalámbrico RGB"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
                 />
               </div>
 
@@ -389,7 +389,7 @@ export const AdminProductsPage = () => {
                     placeholder="25.00"
                     value={formData.price}
                     onChange={(e) => setFormData({ ...formData, price: e.target.value })}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-orange-500"
                   />
                 </div>
                 <div className="col-span-1">
@@ -400,7 +400,7 @@ export const AdminProductsPage = () => {
                     required
                     value={formData.stock}
                     onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none focus:border-orange-500"
                   />
                 </div>
                 <div className="col-span-1">
@@ -411,7 +411,7 @@ export const AdminProductsPage = () => {
                     list="category-suggestions"
                     value={formData.category}
                     onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:border-orange-500"
                   />
                   <datalist id="category-suggestions">
                     {CATEGORY_SUGGESTIONS.map((cat) => (
@@ -429,7 +429,7 @@ export const AdminProductsPage = () => {
                   placeholder="Describe características técnicas, materiales y detalles clave del producto..."
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
                 />
               </div>
 
@@ -437,7 +437,7 @@ export const AdminProductsPage = () => {
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-800">Imagen del Producto *</label>
-                  <label className="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-bold transition shadow-xs">
+                  <label className="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-[11px] font-bold transition shadow-xs">
                     <Upload className="w-3.5 h-3.5" />
                     <span>Subir Imagen</span>
                     <input
@@ -460,7 +460,7 @@ export const AdminProductsPage = () => {
                         setFormData({ ...formData, image_url: e.target.value });
                       }
                     }}
-                    className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-700 focus:outline-none focus:border-blue-500"
+                    className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-700 focus:outline-none focus:border-orange-500"
                   />
                 </div>
 
@@ -486,7 +486,7 @@ export const AdminProductsPage = () => {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-sm disabled:opacity-50"
+                  className="px-5 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold transition shadow-sm disabled:opacity-50"
                 >
                   {saving ? 'Guardando...' : editingProduct ? 'Guardar Cambios' : 'Publicar Producto'}
                 </button>

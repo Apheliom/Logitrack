@@ -333,14 +333,14 @@ export const PublicTrackingPage = () => {
                 type="text"
                 required
                 placeholder="Ej. TRK-2026-001"
-                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
                 value={searchCode}
                 onChange={(e) => setSearchCode(e.target.value)}
               />
             </div>
             <button
               type="submit"
-              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm rounded-xl shadow-sm transition"
+              className="px-5 py-2.5 bg-orange-600 hover:bg-orange-700 text-white font-semibold text-sm rounded-xl shadow-sm transition"
             >
               Consultar
             </button>
@@ -349,7 +349,7 @@ export const PublicTrackingPage = () => {
 
         {loading && (
           <div className="py-12 text-center text-slate-400 text-sm flex items-center justify-center gap-2">
-            <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <div className="w-5 h-5 border-2 border-orange-600 border-t-transparent rounded-full animate-spin" />
             <span>Consultando telemetría...</span>
           </div>
         )}
@@ -435,7 +435,7 @@ export const PublicTrackingPage = () => {
                   <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                     Número de Guía
                   </span>
-                  <div className="text-xl font-mono font-bold text-blue-600">
+                  <div className="text-xl font-mono font-bold text-orange-600">
                     {order.tracking_number}
                   </div>
                 </div>
@@ -448,7 +448,7 @@ export const PublicTrackingPage = () => {
               </div>
 
               {/* Steps Progress */}
-              <div className="grid grid-cols-4 gap-2 pt-2">
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2 pt-2">
                 {steps.map((step, idx) => {
                   const isPassed = idx <= currentStepIdx;
                   const isCurrent = idx === currentStepIdx;
@@ -458,7 +458,7 @@ export const PublicTrackingPage = () => {
                       <div
                         className={`w-8 h-8 mx-auto rounded-full flex items-center justify-center text-xs font-bold transition-all ${
                           isCurrent
-                            ? 'bg-blue-600 text-white ring-4 ring-blue-100 shadow-sm'
+                            ? 'bg-orange-600 text-white ring-4 ring-orange-100 shadow-sm'
                             : isPassed
                             ? 'bg-emerald-500 text-white'
                             : 'bg-slate-100 text-slate-400'
@@ -531,7 +531,7 @@ export const PublicTrackingPage = () => {
                 </div>
               </div>
 
-              <div className="w-full h-[380px] rounded-2xl overflow-hidden border border-slate-200">
+              <div className="w-full h-[270px] sm:h-[360px] lg:h-[380px] rounded-2xl overflow-hidden border border-slate-200">
                 <MapContainer
                   center={[Number(order.dest_lat), Number(order.dest_lng)]}
                   zoom={14}
@@ -742,12 +742,12 @@ export const PublicTrackingPage = () => {
                             }}
                             className={`p-3 rounded-2xl border text-xs font-semibold text-left transition-all ${
                               receptionType === 'SELF'
-                                ? 'bg-blue-50 border-blue-500 text-blue-900 ring-2 ring-blue-100 shadow-xs'
+                                ? 'bg-orange-50 border-orange-500 text-orange-900 ring-2 ring-orange-100 shadow-xs'
                                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                             }`}
                           >
                             <span className="block font-bold text-slate-900 mb-0.5 flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
+                              <CheckCircle2 className="w-3.5 h-3.5 text-orange-600" />
                               <span>Fui yo personalmente</span>
                             </span>
                             <span className="text-[11px] text-slate-500 font-normal leading-tight block">
@@ -863,7 +863,7 @@ export const PublicTrackingPage = () => {
                           className={`w-full text-xs p-3 rounded-xl border focus:outline-hidden focus:ring-2 ${
                             receptionType === 'NOT_RECEIVED'
                               ? 'border-rose-200 focus:ring-rose-500/20 focus:border-rose-500'
-                              : 'border-slate-200 focus:ring-blue-500/20 focus:border-blue-500'
+                              : 'border-slate-200 focus:ring-orange-500/20 focus:border-orange-500'
                           }`}
                         />
                       </div>

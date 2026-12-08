@@ -87,7 +87,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onOrderCreated, drivers = []
                 type="text"
                 required
                 placeholder="Ej. Distribuidora Los Andes"
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
                 value={formData.client_name}
                 onChange={(e) => setFormData({ ...formData, client_name: e.target.value })}
               />
@@ -100,7 +100,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onOrderCreated, drivers = []
               <input
                 type="text"
                 placeholder="+57 300 000 0000"
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
                 value={formData.client_phone}
                 onChange={(e) => setFormData({ ...formData, client_phone: e.target.value })}
               />
@@ -115,7 +115,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onOrderCreated, drivers = []
               type="text"
               required
               placeholder="Ej. Calle 85 # 14-20"
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
               value={formData.delivery_address}
               onChange={(e) => setFormData({ ...formData, delivery_address: e.target.value })}
             />
@@ -160,7 +160,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onOrderCreated, drivers = []
                 type="number"
                 step="any"
                 required
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-mono text-xs"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition font-mono text-xs"
                 value={formData.dest_lat}
                 onChange={(e) => setFormData({ ...formData, dest_lat: e.target.value })}
               />
@@ -173,7 +173,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onOrderCreated, drivers = []
                 type="number"
                 step="any"
                 required
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-mono text-xs"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition font-mono text-xs"
                 value={formData.dest_lng}
                 onChange={(e) => setFormData({ ...formData, dest_lng: e.target.value })}
               />
@@ -186,7 +186,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onOrderCreated, drivers = []
                 Prioridad
               </label>
               <select
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
                 value={formData.priority}
                 onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
               >
@@ -201,7 +201,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onOrderCreated, drivers = []
                 Asignar Repartidor
               </label>
               <select
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
                 value={formData.assigned_driver_id}
                 onChange={(e) => setFormData({ ...formData, assigned_driver_id: e.target.value })}
               >
@@ -227,7 +227,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onOrderCreated, drivers = []
             <button
               type="submit"
               disabled={loading}
-              className="px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs transition disabled:opacity-50"
+              className="px-5 py-2.5 text-sm font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-xl shadow-xs transition disabled:opacity-50"
             >
               {loading ? 'Guardando...' : 'Crear Entrega'}
             </button>

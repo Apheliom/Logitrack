@@ -130,7 +130,7 @@ export const KYCCaptureModal = ({
         {/* Header */}
         <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
+            <div className="w-10 h-10 rounded-2xl bg-orange-50 border border-orange-100 flex items-center justify-center text-orange-600">
               {isSelfie ? <User className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
             </div>
             <div>
@@ -167,7 +167,7 @@ export const KYCCaptureModal = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-2 mx-auto"
+                className="px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-2 mx-auto"
               >
                 <Upload className="w-4 h-4" />
                 <span>Subir Foto desde Archivo</span>
@@ -186,9 +186,9 @@ export const KYCCaptureModal = ({
               {/* Guía Visual Overlay */}
               {isSelfie ? (
                 <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                  <div className="w-48 h-64 border-2 border-dashed border-blue-400/80 rounded-full shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]">
+                  <div className="w-48 h-64 border-2 border-dashed border-orange-400/80 rounded-full shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]">
                     <div className="w-full h-full flex items-end justify-center pb-3">
-                      <span className="text-[10px] font-bold tracking-wider text-blue-200 uppercase bg-slate-900/60 px-2.5 py-0.5 rounded-full">
+                      <span className="text-[10px] font-bold tracking-wider text-orange-200 uppercase bg-slate-900/60 px-2.5 py-0.5 rounded-full">
                         Rostro al centro
                       </span>
                     </div>
@@ -265,7 +265,7 @@ export const KYCCaptureModal = ({
                 type="button"
                 onClick={takeSnapshot}
                 disabled={Boolean(cameraError)}
-                className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition flex items-center gap-2 shadow-sm"
+                className="px-6 py-2.5 bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition flex items-center gap-2 shadow-sm"
               >
                 <Camera className="w-4 h-4" />
                 <span>Capturar Fotografía</span>

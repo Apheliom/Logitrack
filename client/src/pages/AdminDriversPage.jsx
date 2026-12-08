@@ -157,7 +157,7 @@ export const AdminDriversPage = () => {
       {/* Header */}
       <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-bold text-blue-600 uppercase tracking-wider block">
+          <span className="text-xs font-bold text-orange-600 uppercase tracking-wider block">
             Módulo de Supervisión de Flota
           </span>
           <h1 className="text-2xl font-bold text-slate-900 mt-1">
@@ -232,7 +232,7 @@ export const AdminDriversPage = () => {
               >
                 {/* Info Principal */}
                 <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200/80 text-blue-700 flex items-center justify-center font-bold text-lg shrink-0">
+                  <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-200/80 text-orange-700 flex items-center justify-center font-bold text-lg shrink-0">
                     {driver.full_name?.charAt(0) || 'C'}
                   </div>
                   <div>
@@ -334,7 +334,7 @@ export const AdminDriversPage = () => {
                         : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
                     }`}
                   >
-                    <ShieldCheck className={`w-3.5 h-3.5 ${driver.kyc_status === 'PENDING' ? 'text-white' : 'text-blue-600'}`} />
+                    <ShieldCheck className={`w-3.5 h-3.5 ${driver.kyc_status === 'PENDING' ? 'text-white' : 'text-orange-600'}`} />
                     <span>Auditar KYC</span>
                   </button>
 
@@ -401,7 +401,7 @@ export const AdminDriversPage = () => {
                   </div>
 
                   <div className="flex items-center gap-3 text-[11px] text-slate-500 font-mono">
-                    <span className="font-bold text-blue-600">{rev.tracking_number}</span>
+                    <span className="font-bold text-orange-600">{rev.tracking_number}</span>
                     <span>•</span>
                     <span>{new Date(rev.updated_at || rev.created_at).toLocaleDateString()}</span>
                   </div>
@@ -430,7 +430,7 @@ export const AdminDriversPage = () => {
             </button>
 
             <div className="flex items-center gap-3 mb-6">
-              <div className="p-2.5 bg-blue-50 text-blue-600 rounded-2xl">
+              <div className="p-2.5 bg-orange-50 text-orange-600 rounded-2xl">
                 <Edit3 className="w-5 h-5" />
               </div>
               <div>
@@ -453,7 +453,7 @@ export const AdminDriversPage = () => {
             <form onSubmit={handleSaveDriver} className="space-y-4">
               {/* Sección 1: Credenciales de Login */}
               <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/80 space-y-3">
-                <span className="text-[11px] font-bold text-blue-700 uppercase tracking-wider block">
+                <span className="text-[11px] font-bold text-orange-700 uppercase tracking-wider block">
                   Credenciales de Acceso
                 </span>
                 
@@ -470,7 +470,7 @@ export const AdminDriversPage = () => {
                         value={formData.email}
                         onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                         placeholder="conductor@logitrack.com"
-                        className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                        className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
                       />
                     </div>
                   </div>
@@ -487,7 +487,7 @@ export const AdminDriversPage = () => {
                         onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                         placeholder="Conservar actual (en blanco)"
                         minLength={6}
-                        className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                        className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
                       />
                     </div>
                   </div>
@@ -503,7 +503,7 @@ export const AdminDriversPage = () => {
                     required
                     value={formData.full_name}
                     onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
                   />
                 </div>
 
@@ -514,7 +514,7 @@ export const AdminDriversPage = () => {
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="+58 412 1234567"
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
                   />
                 </div>
               </div>
@@ -526,7 +526,7 @@ export const AdminDriversPage = () => {
                   <select
                     value={formData.vehicle_type}
                     onChange={(e) => setFormData({ ...formData, vehicle_type: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
                   >
                     <option value="MOTORCYCLE">Motocicleta</option>
                     <option value="VAN">Furgoneta / Van</option>
@@ -542,7 +542,7 @@ export const AdminDriversPage = () => {
                     value={formData.license_plate}
                     onChange={(e) => setFormData({ ...formData, license_plate: e.target.value.toUpperCase() })}
                     placeholder="AA1B23C"
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 uppercase"
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500 uppercase"
                   />
                 </div>
               </div>
@@ -554,7 +554,7 @@ export const AdminDriversPage = () => {
                   <select
                     value={formData.status}
                     onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
                   >
                     <option value="IDLE">Disponible / En Espera</option>
                     <option value="ON_DELIVERY">En Entrega / En Ruta</option>
@@ -567,7 +567,7 @@ export const AdminDriversPage = () => {
                   <select
                     value={formData.is_available ? '1' : '0'}
                     onChange={(e) => setFormData({ ...formData, is_available: e.target.value === '1' })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
                   >
                     <option value="1">Habilitado para Despacho</option>
                     <option value="0">Deshabilitado Temporalmente</option>
@@ -586,7 +586,7 @@ export const AdminDriversPage = () => {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-60 flex items-center gap-2"
+                  className="px-5 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-60 flex items-center gap-2"
                 >
                   {saving && <RotateCw className="w-3.5 h-3.5 animate-spin" />}
                   <span>{saving ? 'Guardando...' : 'Guardar Cambios'}</span>
@@ -611,7 +611,7 @@ export const AdminDriversPage = () => {
 
             {/* Header del Expediente */}
             <div className="flex items-center gap-3">
-              <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl border border-blue-100">
+              <div className="p-3 bg-orange-50 text-orange-600 rounded-2xl border border-orange-100">
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <div>
@@ -655,7 +655,7 @@ export const AdminDriversPage = () => {
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Camera className="w-4 h-4 text-blue-600" />
+                    <Camera className="w-4 h-4 text-orange-600" />
                     <span>Selfie Facial en Vivo</span>
                   </span>
                   <span className="text-[10px] text-slate-500 font-mono">WebRTC Cam</span>
@@ -714,7 +714,7 @@ export const AdminDriversPage = () => {
                 placeholder="Indica notas del cotejo, motivos de rechazo o aprobación..."
                 value={kycNotes}
                 onChange={(e) => setKycNotes(e.target.value)}
-                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
               />
               {kycReviewDriver.kyc_notes && (
                 <p className="text-[11px] text-slate-500 italic">

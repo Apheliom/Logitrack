@@ -292,21 +292,22 @@ export const AdminDashboard = () => {
       ))}
 
       {/* Page header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="text-xl font-bold text-ink-primary tracking-tight">Centro de Despacho</h1>
-          <p className="text-sm text-ink-tertiary mt-0.5">Monitoreo en tiempo real · Optimización 2-opt</p>
+          <span className="text-[11px] font-bold text-orange-600 uppercase tracking-wider block">Naranja Express · Despacho</span>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Centro de Despacho</h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">Monitoreo en tiempo real · Optimización 2-opt</p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span>GPS de Flota en Vivo</span>
           </div>
-          <button onClick={() => setModalOpen(true)} className="flex items-center gap-1.5 px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-sm font-medium shadow-sm transition">
-            <Plus className="w-4 h-4" strokeWidth={2} />
+          <button onClick={() => setModalOpen(true)} className="flex items-center gap-1.5 px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition">
+            <Plus className="w-4 h-4" strokeWidth={2.2} />
             Nueva entrega
           </button>
-          <button onClick={loadAll} className={`p-2 rounded-xl border border-surface-3 bg-white hover:bg-surface-2 text-ink-tertiary transition ${loading ? 'animate-spin' : ''}`} title="Recargar">
+          <button onClick={loadAll} className={`p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition ${loading ? 'animate-spin' : ''}`} title="Recargar">
             <RefreshCw className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
@@ -398,7 +399,7 @@ export const AdminDashboard = () => {
           <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
+                <div className="p-2 rounded-xl bg-orange-50 text-orange-600">
                   <Truck className="w-4 h-4" strokeWidth={2.2} />
                 </div>
                 <div>
@@ -419,13 +420,13 @@ export const AdminDashboard = () => {
               </div>
               <div className="flex justify-between">
                 <span>Algoritmo Activo:</span>
-                <span className="font-semibold text-blue-700">Heurística 2-Opt Automática</span>
+                <span className="font-semibold text-orange-700">Heurística 2-Opt Automática</span>
               </div>
             </div>
 
             <Link
               to="/admin/drivers"
-              className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-semibold text-xs rounded-xl transition shadow-xs"
+              className="w-full flex items-center justify-center gap-2 py-2.5 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 font-bold text-xs rounded-xl transition shadow-xs"
             >
               <span>Ver Rendimiento y Modificar Choferes</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -481,7 +482,7 @@ export const AdminDashboard = () => {
                 onClick={() => setFilterStatus(s)}
                 className={`px-3 py-1.5 rounded-lg font-semibold transition ${
                   filterStatus === s
-                    ? 'bg-blue-600 text-white shadow-xs'
+                    ? 'bg-orange-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -508,8 +509,8 @@ export const AdminDashboard = () => {
               {filtered.length === 0 ? (
                 <tr><td colSpan={7} className="px-6 py-12 text-center text-sm text-slate-400">No hay órdenes para este filtro.</td></tr>
               ) : filtered.map(o => (
-                <tr key={o.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="px-6 py-4 font-mono text-xs font-bold text-blue-600">{o.tracking_number}</td>
+                <tr key={o.id} className="hover:bg-orange-50/30 transition-colors">
+                  <td className="px-6 py-4 font-mono text-xs font-bold text-orange-600">{o.tracking_number}</td>
                   <td className="px-6 py-4 font-medium text-slate-900">{o.client_name}</td>
                   <td className="px-6 py-4 text-slate-500 text-xs hidden md:table-cell max-w-[220px] truncate">{o.delivery_address}</td>
                   <td className="px-6 py-4"><Badge variant={o.priority} /></td>
@@ -517,7 +518,7 @@ export const AdminDashboard = () => {
                   <td className="px-6 py-4"><Badge variant={o.status} /></td>
                   <td className="px-6 py-4 text-right">
                     <a href={`/track/${o.tracking_number}`} target="_blank" rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-orange-600 hover:text-orange-700 hover:underline"
                     >
                       <span>Ver</span>
                       <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={2.2} />

@@ -38,7 +38,7 @@ export const CartDrawerModal = ({
         {/* Cabecera */}
         <div className="px-6 py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
+            <div className="w-10 h-10 rounded-2xl bg-orange-600 text-white flex items-center justify-center shadow-xs">
               <ShoppingBag className="w-5 h-5" />
             </div>
             <div>
@@ -93,7 +93,7 @@ export const CartDrawerModal = ({
                   <button
                     type="button"
                     onClick={() => onInspectProduct && onInspectProduct(item)}
-                    className="text-xs font-bold text-slate-900 hover:text-blue-600 text-left line-clamp-1 transition"
+                    className="text-xs font-bold text-slate-900 hover:text-orange-600 text-left line-clamp-1 transition"
                   >
                     {item.name}
                   </button>
@@ -119,7 +119,7 @@ export const CartDrawerModal = ({
                       <button
                         type="button"
                         onClick={() => onUpdateQty(item.product_id, item.quantity + 1)}
-                        className="w-6 h-6 flex items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition shadow-2xs"
+                        className="w-6 h-6 flex items-center justify-center rounded-lg bg-orange-600 text-white hover:bg-orange-700 transition shadow-2xs"
                       >
                         <Plus className="w-3 h-3" />
                       </button>
@@ -151,7 +151,7 @@ export const CartDrawerModal = ({
               </div>
               <div className="flex justify-between items-baseline pt-1 border-t border-slate-200/80">
                 <span className="font-bold text-slate-900 text-sm">Total Estimado:</span>
-                <span className="text-xl font-bold text-blue-600 font-mono tabular-nums">
+                <span className="text-xl font-bold text-orange-600 font-mono tabular-nums">
                   ${Number(totalPrice).toFixed(2)} USD
                 </span>
               </div>
@@ -174,7 +174,7 @@ export const CartDrawerModal = ({
               <button
                 type="button"
                 onClick={onProceedToCheckout}
-                className="flex-1 py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition flex items-center justify-center gap-2"
+                className="flex-1 py-3 px-4 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition flex items-center justify-center gap-2"
               >
                 <span>Confirmar Ubicación y Pagar</span>
                 <ArrowRight className="w-4 h-4" />
