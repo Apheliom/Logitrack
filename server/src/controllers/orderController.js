@@ -1616,7 +1616,7 @@ const submitDisputeClientChoice = async (req, res) => {
           (tracking_number, client_user_id, client_name, client_phone, delivery_address,
            dest_lat, dest_lng, priority, status, assigned_driver_id, delivery_notes,
            total_amount, order_items, excluded_driver_id, resend_of_order_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'HIGH', 'PENDING', NULL, $8, 0.00, $9, $10, $11)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'URGENT', 'PENDING', NULL, $8, 0.00, $9, $10, $11)
          RETURNING *`,
         [
           resendTracking,
