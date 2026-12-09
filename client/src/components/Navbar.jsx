@@ -88,9 +88,9 @@ export const Navbar = () => {
               className="flex items-center gap-2 rounded-xl px-1.5 py-1 hover:bg-slate-900 transition-colors"
               title="Abrir Mi Perfil"
             >
-              <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-tr from-orange-600 to-amber-500 text-white flex items-center justify-center font-bold text-xs shadow-xs ring-2 ring-orange-500/20 shrink-0">
+              <div className={`w-9 h-9 rounded-full overflow-hidden ${user.avatar_url ? 'bg-slate-800' : 'bg-gradient-to-tr from-orange-600 to-amber-500'} text-white flex items-center justify-center font-bold text-xs shadow-xs ring-2 ring-orange-500/40 shrink-0`}>
                 {user.avatar_url ? (
-                  <img src={user.avatar_url} alt={user.full_name} className="w-full h-full object-cover" />
+                  <img src={user.avatar_url} alt={user.full_name} className="w-full h-full object-cover object-center block" />
                 ) : (
                   user.full_name?.charAt(0) || 'U'
                 )}

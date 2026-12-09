@@ -508,9 +508,9 @@ export const ProductDetailPage = () => {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-full overflow-hidden bg-orange-100 text-orange-700 font-bold text-xs flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-full overflow-hidden bg-orange-100 text-orange-700 font-bold text-xs flex items-center justify-center shrink-0">
                         {rev.author_avatar ? (
-                          <img src={rev.author_avatar} alt={rev.author_name} className="w-full h-full object-cover" />
+                          <img src={rev.author_avatar} alt={rev.author_name} className="w-full h-full object-cover object-center block" />
                         ) : (
                           rev.author_name?.charAt(0)?.toUpperCase() || 'C'
                         )}
