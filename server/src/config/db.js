@@ -170,6 +170,18 @@ const ensureColumns = async () => {
       CREATE INDEX IF NOT EXISTS idx_inv_mov_product ON inventory_movements(product_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_inv_mov_type ON inventory_movements(movement_type);
 
+      -- Reseñas y calificaciones de clientes compradores por producto
+      CREATE TABLE IF NOT EXISTS product_reviews (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        rating INT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+        comment TEXT NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        CONSTRAINT uq_product_review_user UNIQUE (product_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_product_reviews_prod ON product_reviews(product_id, created_at DESC);
+
       -- Carrito persistente por usuario (3FN)
       CREATE TABLE IF NOT EXISTS cart_items (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

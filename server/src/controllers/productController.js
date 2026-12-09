@@ -1,13 +1,19 @@
+const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 
 // Listar productos activos para el catálogo de tienda (público)
 const getActiveProducts = async (req, res) => {
   try {
     const result = await db.query(
-      `SELECT id, name, category, price::float AS price, description, image_url, stock, is_active, created_at
-       FROM products
-       WHERE is_active = true
-       ORDER BY created_at ASC`
+      `SELECT p.id, p.sku, p.name, p.category, p.price::float AS price, p.description, p.image_url,
+              p.stock, COALESCE(p.min_stock, 5)::int AS min_stock, p.is_active, p.created_at,
+              COALESCE(ROUND(AVG(pr.rating), 1), 0.0)::float AS avg_rating,
+              COUNT(pr.id)::int AS review_count
+       FROM products p
+       LEFT JOIN product_reviews pr ON pr.product_id = p.id
+       WHERE p.is_active = true
+       GROUP BY p.id
+       ORDER BY p.created_at ASC`
     );
     return res.status(200).json({
       success: true,
@@ -18,6 +24,138 @@ const getActiveProducts = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Error al consultar catálogo de productos.',
+      error: err.message
+    });
+  }
+};
+
+// Obtener ficha completa de un producto + reseñas de clientes compradores
+const getProductDetailById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const prodRes = await db.query(
+      `SELECT p.id, p.sku, p.name, p.category, p.price::float AS price, p.description, p.image_url,
+              p.stock, COALESCE(p.min_stock, 5)::int AS min_stock, p.is_active, p.created_at,
+              COALESCE((SELECT SUM(oid.quantity) FROM order_items_detail oid WHERE oid.product_id = p.id), 0)::int AS total_sold,
+              COALESCE((SELECT ROUND(AVG(pr.rating), 1) FROM product_reviews pr WHERE pr.product_id = p.id), 0.0)::float AS avg_rating,
+              COALESCE((SELECT COUNT(*) FROM product_reviews pr WHERE pr.product_id = p.id), 0)::int AS review_count
+       FROM products p
+       WHERE p.id = $1`,
+      [id]
+    );
+
+    if (prodRes.rows.length === 0 || !prodRes.rows[0].is_active) {
+      return res.status(404).json({ success: false, message: 'Producto no encontrado o no disponible.' });
+    }
+
+    const reviewsRes = await db.query(
+      `SELECT pr.id, pr.rating, pr.comment, pr.created_at,
+              u.id AS user_id, u.full_name AS author_name, u.avatar_url AS author_avatar,
+              EXISTS (
+                SELECT 1
+                FROM order_items_detail oid
+                INNER JOIN orders o ON o.id = oid.order_id
+                WHERE oid.product_id = pr.product_id AND o.client_user_id = pr.user_id
+              ) AS verified_purchase
+       FROM product_reviews pr
+       INNER JOIN users u ON u.id = pr.user_id
+       WHERE pr.product_id = $1
+       ORDER BY pr.created_at DESC`,
+      [id]
+    );
+
+    let canReview = false;
+    let userReview = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.verify(authHeader.split(' ')[1], process.env.JWT_SECRET || 'fallback_secret_key');
+        if (decoded?.id) {
+          const boughtRes = await db.query(
+            `SELECT 1
+             FROM order_items_detail oid
+             INNER JOIN orders o ON o.id = oid.order_id
+             WHERE oid.product_id = $1 AND o.client_user_id = $2
+             LIMIT 1`,
+            [id, decoded.id]
+          );
+          canReview = boughtRes.rows.length > 0;
+          userReview = reviewsRes.rows.find((r) => r.user_id === decoded.id) || null;
+        }
+      } catch (_) {}
+    }
+
+    return res.status(200).json({
+      success: true,
+      product: prodRes.rows[0],
+      reviews: reviewsRes.rows,
+      can_review: canReview,
+      user_review: userReview
+    });
+  } catch (err) {
+    console.error('[ProductController.getProductDetailById Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al consultar la ficha del producto.',
+      error: err.message
+    });
+  }
+};
+
+// Publicar o actualizar reseña verificada (solo compradores del producto)
+const submitProductReview = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { rating, comment } = req.body;
+    const parsedRating = parseInt(rating, 10);
+
+    if (isNaN(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+      return res.status(400).json({
+        success: false,
+        message: 'La calificación debe ser entre 1 y 5 estrellas.'
+      });
+    }
+    if (!comment || !comment.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Escribe un comentario sobre tu experiencia con el producto.'
+      });
+    }
+
+    const boughtRes = await db.query(
+      `SELECT 1
+       FROM order_items_detail oid
+       INNER JOIN orders o ON o.id = oid.order_id
+       WHERE oid.product_id = $1 AND o.client_user_id = $2
+       LIMIT 1`,
+      [id, req.user.id]
+    );
+
+    if (boughtRes.rows.length === 0) {
+      return res.status(403).json({
+        success: false,
+        message: 'Solo los clientes que hayan comprado este producto pueden dejar una reseña.'
+      });
+    }
+
+    await db.query(
+      `INSERT INTO product_reviews (product_id, user_id, rating, comment)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (product_id, user_id)
+       DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, created_at = NOW()`,
+      [id, req.user.id, parsedRating, comment.trim()]
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: 'Tu reseña ha sido publicada.'
+    });
+  } catch (err) {
+    console.error('[ProductController.submitProductReview Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al guardar la reseña.',
       error: err.message
     });
   }
@@ -374,6 +512,8 @@ const deleteProduct = async (req, res) => {
 
 module.exports = {
   getActiveProducts,
+  getProductDetailById,
+  submitProductReview,
   getAllProductsAdmin,
   createProduct,
   updateProduct,

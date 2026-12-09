@@ -12,6 +12,7 @@ import { AdminProductsPage } from './pages/AdminProductsPage';
 import { AdminAuditPage } from './pages/AdminAuditPage';
 import { DriverView } from './pages/DriverView';
 import { CustomerStorePage } from './pages/CustomerStorePage';
+import { ProductDetailPage } from './pages/ProductDetailPage';
 import { ClientOrdersPage } from './pages/ClientOrdersPage';
 import { PublicTrackingPage } from './pages/PublicTrackingPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -59,6 +60,7 @@ export function App() {
 
                 {/* Rutas para Clientes */}
                 <Route path="/store" element={<CustomerStorePage />} />
+                <Route path="/store/product/:id" element={<ProductDetailPage />} />
                 <Route
                   path="/client/my-orders"
                   element={

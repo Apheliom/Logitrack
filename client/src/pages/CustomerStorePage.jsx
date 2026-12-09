@@ -3,7 +3,6 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
-import { ProductDetailModal } from '../components/Store/ProductDetailModal';
 import { CartDrawerModal } from '../components/Store/CartDrawerModal';
 import {
   ShoppingBag,
@@ -17,8 +16,10 @@ import {
   Flame,
   Navigation,
   Eye,
-  Database,
-  LogIn
+  LogIn,
+  Search,
+  ShieldCheck,
+  Truck
 } from 'lucide-react';
 
 const GUEST_CART_KEY = 'logitrack_guest_cart';
@@ -41,9 +42,11 @@ export const CustomerStorePage = () => {
     }
   });
 
-  const [selectedProduct, setSelectedProduct] = useState(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('ALL');
+  const [sortBy, setSortBy] = useState('FEATURED');
   const [loading, setLoading] = useState(false);
   const [locatingGps, setLocatingGps] = useState(false);
   const [error, setError] = useState(null);
@@ -412,41 +415,82 @@ export const CustomerStorePage = () => {
     }
   };
 
+  const categories = useMemo(() => {
+    const set = new Set(products.map((p) => p.category).filter(Boolean));
+    return ['ALL', ...Array.from(set)];
+  }, [products]);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    let list = products.filter((p) => {
+      if (selectedCategory !== 'ALL' && p.category !== selectedCategory) return false;
+      if (q) {
+        const hay = `${p.name} ${p.category} ${p.description} ${p.sku || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (sortBy === 'PRICE_ASC') {
+      list = [...list].sort((a, b) => Number(a.price) - Number(b.price));
+    } else if (sortBy === 'PRICE_DESC') {
+      list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
+    }
+    return list;
+  }, [products, searchQuery, selectedCategory, sortBy]);
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-      {/* Header Store Banner */}
-      <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-10 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="max-w-2xl space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-50 border border-orange-200/70 text-orange-700 text-xs font-bold">
-            <Sparkles className="w-3.5 h-3.5 text-orange-600" />
-            <span>Tienda Express · Carrito Guardado en Tiempo Real</span>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      {/* Hero Banner Naranja Express */}
+      <div className="relative overflow-hidden bg-slate-950 text-white border border-slate-800 rounded-3xl p-6 sm:p-9 shadow-elevated flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div
+          className="absolute inset-0 opacity-30 pointer-events-none"
+          style={{
+            backgroundImage: 'radial-gradient(circle at 85% 20%, rgba(249,115,22,0.55), transparent 52%), radial-gradient(circle at 12% 85%, rgba(234,88,12,0.35), transparent 45%)'
+          }}
+        />
+        <div className="relative z-10 max-w-2xl space-y-2.5">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-500/20 border border-orange-400/30 text-orange-200 text-xs font-bold">
+            <Sparkles className="w-3.5 h-3.5 text-orange-400" />
+            <span>Tienda Express · Despacho GPS en Tiempo Real</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-            Catálogo Oficial de Productos
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+            Catálogo Oficial LogiTrack
           </h1>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            Haz clic en cualquier producto para ver su ficha completa. Todo lo que agregues al carrito permanecerá guardado hasta que lo compres o decidas sacarlo.
+          <p className="text-xs sm:text-sm text-slate-300">
+            Stock en vivo descontado al instante, reseñas verificadas de compradores y entrega protegida con firma digital.
           </p>
+          <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-slate-300">
+            <span className="inline-flex items-center gap-1.5">
+              <Truck className="w-3.5 h-3.5 text-orange-400" />
+              <span>Rastreo GPS minuto a minuto</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Carrito sincronizado con tu cuenta</span>
+            </span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 self-start md:self-auto">
+        <div className="relative z-10 flex flex-wrap items-center gap-2.5 self-start md:self-auto">
           {!user && (
             <Link
               to="/login?redirect=/store"
-              className="flex items-center gap-2 px-4 py-3.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-sm shadow-sm transition"
+              className="flex items-center gap-2 px-4 py-3 bg-white/10 hover:bg-white/20 border border-white/15 text-white rounded-2xl font-bold text-xs sm:text-sm transition"
             >
               <LogIn className="w-4 h-4 text-orange-400" />
               <span>Iniciar Sesión</span>
             </Link>
           )}
           <button
+            type="button"
             onClick={() => setCartOpen(true)}
-            className="flex items-center gap-2.5 px-6 py-3.5 bg-orange-600 hover:bg-orange-700 text-white rounded-2xl font-bold text-sm shadow-sm transition"
+            className="flex items-center gap-2.5 px-5 py-3 bg-orange-600 hover:bg-orange-500 text-white rounded-2xl font-bold text-xs sm:text-sm shadow-sm transition"
           >
             <ShoppingBag className="w-4 h-4" />
             <span>Mi Carrito ({totalItems})</span>
             {totalPrice > 0 && (
-              <span className="bg-orange-800 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">
+              <span className="bg-slate-950/35 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">
                 ${totalPrice.toFixed(2)}
               </span>
             )}
@@ -454,24 +498,48 @@ export const CustomerStorePage = () => {
         </div>
       </div>
 
-      {/* Estado de Persistencia del Carrito */}
-      {totalItems > 0 && (
-        <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-emerald-900">
-          <div className="flex items-center gap-2 font-medium">
-            <Database className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>
-              Tienes <strong>{totalItems}</strong> {totalItems === 1 ? 'producto guardado' : 'productos guardados'} en tu carrito ({user ? 'sincronizado en base de datos' : 'guardado localmente'}).
-            </span>
+      {/* Barra de Búsqueda, Categorías y Ordenamiento */}
+      <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-card space-y-3">
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar productos por nombre, categoría o descripción..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 text-xs sm:text-sm outline-none transition"
+            />
           </div>
-          <button
-            type="button"
-            onClick={() => setCartOpen(true)}
-            className="text-emerald-700 hover:text-emerald-900 font-bold underline self-start sm:self-auto"
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 outline-none focus:border-orange-500"
           >
-            Abrir Módulo de Carrito
-          </button>
+            <option value="FEATURED">Orden: Destacados</option>
+            <option value="PRICE_ASC">Precio: Menor a Mayor</option>
+            <option value="PRICE_DESC">Precio: Mayor a Menor</option>
+          </select>
         </div>
-      )}
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setSelectedCategory(cat)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition ${
+                selectedCategory === cat
+                  ? 'bg-orange-600 text-white shadow-2xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-orange-50 hover:text-orange-700'
+              }`}
+            >
+              {cat === 'ALL' ? 'Todos los productos' : cat}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* Products Grid */}
       {loadingProducts ? (
@@ -480,25 +548,27 @@ export const CustomerStorePage = () => {
             <div key={n} className="bg-white border border-slate-200 rounded-3xl h-80 animate-pulse" />
           ))}
         </div>
-      ) : products.length === 0 ? (
+      ) : filteredProducts.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-3xl p-12 text-center text-slate-500 text-sm">
-          No hay productos publicados en el catálogo en este momento.
+          No encontramos productos que coincidan con tu búsqueda.
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {products.map((product) => {
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+          {filteredProducts.map((product) => {
             const qty = cartQtyMap[product.id] || 0;
+            const outOfStock = (product.stock ?? 0) <= 0;
+            const lowStock = !outOfStock && (product.stock ?? 0) <= (product.min_stock ?? 5);
 
             return (
               <div
                 key={product.id}
-                className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-xs flex flex-col justify-between hover:border-slate-300 hover:shadow-sm transition-all group"
+                className="bg-white border border-slate-200/90 rounded-3xl overflow-hidden shadow-card flex flex-col justify-between hover:border-orange-300 hover:shadow-elevated transition-all group"
               >
                 <div>
-                  {/* Product Image (abre Ficha de Producto) */}
+                  {/* Product Image (navega al módulo de Detalle de Producto) */}
                   <div
-                    onClick={() => setSelectedProduct(product)}
-                    className="h-48 w-full overflow-hidden bg-slate-100 relative cursor-pointer"
+                    onClick={() => navigate(`/store/product/${product.id}`)}
+                    className="h-52 w-full overflow-hidden bg-slate-100 relative cursor-pointer"
                   >
                     <img
                       src={product.image_url}
@@ -506,34 +576,56 @@ export const CustomerStorePage = () => {
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       loading="lazy"
                     />
-                    <div className="absolute top-3 left-3 bg-white/90 backdrop-blur-xs px-2.5 py-0.5 rounded-full text-[10px] font-bold text-slate-700 border border-slate-200/80">
+                    <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-xs px-2.5 py-1 rounded-full text-[10px] font-bold text-slate-700 border border-slate-200/80 shadow-2xs">
                       {product.category}
                     </div>
 
                     {catalogStats?.topSellingId === product.id && Number(catalogStats?.topSellingUnits) > 0 ? (
-                      <div className="absolute top-3 right-3 bg-amber-500 text-white px-2.5 py-0.5 rounded-full text-[10px] font-bold shadow-xs flex items-center gap-1">
+                      <div className="absolute top-3 right-3 bg-amber-500 text-white px-2.5 py-1 rounded-full text-[10px] font-bold shadow-xs flex items-center gap-1">
                         <Flame className="w-3 h-3 fill-current" />
-                        <span>Más Vendido ({catalogStats.topSellingUnits} uds.)</span>
+                        <span>Más Vendido</span>
                       </div>
                     ) : catalogStats?.recommendedId === product.id ? (
-                      <div className="absolute top-3 right-3 bg-emerald-600 text-white px-2.5 py-0.5 rounded-full text-[10px] font-bold shadow-xs flex items-center gap-1">
+                      <div className="absolute top-3 right-3 bg-emerald-600 text-white px-2.5 py-1 rounded-full text-[10px] font-bold shadow-xs flex items-center gap-1">
                         <Star className="w-3 h-3 fill-current" />
                         <span>Recomendado</span>
                       </div>
                     ) : null}
 
-                    <span className="absolute bottom-2.5 right-2.5 bg-slate-900/75 text-white text-[10px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <span className="absolute bottom-3 right-3 bg-slate-950/80 text-white text-[10px] font-semibold px-3 py-1 rounded-full flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                       <Eye className="w-3 h-3" />
-                      <span>Ver Ficha</span>
+                      <span>Ver Detalles</span>
                     </span>
                   </div>
 
                   {/* Details */}
-                  <div className="p-5 space-y-2">
+                  <div className="p-5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                        <span>{Number(product.avg_rating || 0).toFixed(1)}</span>
+                        <span className="text-slate-400 font-normal">({product.review_count || 0})</span>
+                      </span>
+
+                      {outOfStock ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                          Agotado
+                        </span>
+                      ) : lowStock ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                          Últimas {product.stock} uds.
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Disponible ({product.stock})
+                        </span>
+                      )}
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => setSelectedProduct(product)}
-                      className="font-bold text-slate-900 hover:text-orange-600 text-base leading-snug text-left transition"
+                      onClick={() => navigate(`/store/product/${product.id}`)}
+                      className="font-bold text-slate-900 hover:text-orange-600 text-base leading-snug text-left transition block"
                     >
                       {product.name}
                     </button>
@@ -542,10 +634,10 @@ export const CustomerStorePage = () => {
                 </div>
 
                 {/* Price & Add to Cart */}
-                <div className="p-5 pt-0 flex items-center justify-between border-t border-slate-100 mt-2">
+                <div className="p-5 pt-0 flex items-center justify-between border-t border-slate-100 mt-1">
                   <div className="pt-3">
                     <span className="text-[10px] uppercase font-bold text-slate-400 block">Precio</span>
-                    <span className="text-xl font-bold text-slate-900 tabular-nums">
+                    <span className="text-xl font-black text-slate-900 font-mono tabular-nums">
                       ${Number(product.price).toFixed(2)}
                     </span>
                   </div>
@@ -553,21 +645,23 @@ export const CustomerStorePage = () => {
                   <div className="pt-3 flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelectedProduct(product)}
-                      className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-orange-600 transition"
-                      title="Ver información completa del producto"
+                      onClick={() => navigate(`/store/product/${product.id}`)}
+                      className="px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-orange-50 hover:border-orange-200 hover:text-orange-700 text-xs font-semibold transition flex items-center gap-1"
+                      title="Ver ficha completa y comentarios"
                     >
-                      <Eye className="w-4 h-4" />
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Detalles</span>
                     </button>
 
                     {qty === 0 ? (
                       <button
                         type="button"
+                        disabled={outOfStock}
                         onClick={() => addToCart(product.id, 1)}
-                        className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-orange-600 text-white rounded-xl text-xs font-bold transition shadow-xs"
+                        className="flex items-center gap-1.5 px-4 py-2 bg-orange-600 hover:bg-orange-700 disabled:bg-slate-300 text-white rounded-xl text-xs font-bold transition shadow-xs"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>Agregar</span>
+                        <span>{outOfStock ? 'Agotado' : 'Agregar'}</span>
                       </button>
                     ) : (
                       <div className="flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-xl p-1">
@@ -583,8 +677,9 @@ export const CustomerStorePage = () => {
                         </span>
                         <button
                           type="button"
+                          disabled={qty >= product.stock}
                           onClick={() => setCartItemQuantity(product.id, qty + 1)}
-                          className="w-7 h-7 flex items-center justify-center rounded-lg bg-orange-600 text-white hover:bg-orange-700 transition shadow-2xs"
+                          className="w-7 h-7 flex items-center justify-center rounded-lg bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-40 transition shadow-2xs"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -597,16 +692,6 @@ export const CustomerStorePage = () => {
           })}
         </div>
       )}
-
-      {/* Módulo de Ficha / Información del Producto */}
-      <ProductDetailModal
-        product={selectedProduct}
-        isOpen={!!selectedProduct}
-        onClose={() => setSelectedProduct(null)}
-        currentQtyInCart={selectedProduct ? (cartQtyMap[selectedProduct.id] || 0) : 0}
-        onAddQuantity={addToCart}
-        catalogStats={catalogStats}
-      />
 
       {/* Módulo Dedicado del Carrito Persistente */}
       <CartDrawerModal
@@ -628,28 +713,10 @@ export const CustomerStorePage = () => {
           setCheckoutOpen(true);
         }}
         onInspectProduct={(item) => {
-          const full = products.find((p) => p.id === item.product_id);
-          if (full) {
-            setCartOpen(false);
-            setSelectedProduct(full);
-          }
+          setCartOpen(false);
+          navigate(`/store/product/${item.product_id}`);
         }}
       />
-
-      {/* Botón flotante de carrito en teléfono */}
-      <button
-        type="button"
-        onClick={() => setCartOpen(true)}
-        className="md:hidden fixed bottom-5 right-4 z-40 flex items-center gap-2 px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white rounded-2xl font-bold text-xs shadow-lg border border-orange-500 transition"
-      >
-        <ShoppingBag className="w-4 h-4" />
-        <span>Carrito ({totalItems})</span>
-        {totalItems > 0 && (
-          <span className="bg-white text-orange-700 px-1.5 py-0.5 rounded-full text-[10px] font-bold">
-            ${totalPrice.toFixed(2)}
-          </span>
-        )}
-      </button>
 
       {/* Checkout Modal (Dirección GPS y Confirmación de Pedido) */}
       {checkoutOpen && (

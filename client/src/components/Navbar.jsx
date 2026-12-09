@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { LogiTrackLogo } from './Brand/LogiTrackLogo';
 import { NotificationMenu } from './Notifications/NotificationMenu';
-import { LogOut, Radio, Package, Navigation, LayoutDashboard, ShoppingBag, BarChart3, ClipboardList, Truck, User, Boxes, History } from 'lucide-react';
+import { LogOut, Navigation, LayoutDashboard, ShoppingBag, BarChart3, ClipboardList, Truck, Boxes, History } from 'lucide-react';
 
 export const Navbar = () => {
   const { user, logout } = useAuth();
@@ -46,22 +46,14 @@ export const Navbar = () => {
       )}
 
       {user.role === 'DRIVER' && (
-        <>
-          <NavLink to="/driver" icon={Navigation} label="Terminal de Rutas" compact={compact} expand={compact} />
-          <NavLink to="/profile" icon={User} label="Mi Perfil" compact={compact} expand={compact} />
-        </>
+        <NavLink to="/driver" icon={Navigation} label="Terminal de Rutas" compact={compact} expand={compact} />
       )}
 
       {user.role === 'CLIENT' && (
         <>
           <NavLink to="/store" icon={ShoppingBag} label="Catálogo Express" compact={compact} expand={compact} />
           <NavLink to="/client/my-orders" icon={ClipboardList} label="Mis Compras" compact={compact} expand={compact} />
-          <NavLink to="/profile" icon={User} label="Mi Perfil" compact={compact} expand={compact} />
         </>
-      )}
-
-      {user.role === 'ADMIN' && (
-        <NavLink to="/profile" icon={User} label="Perfil" compact={compact} />
       )}
     </>
   );
