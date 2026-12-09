@@ -245,7 +245,7 @@ const ensureColumns = async () => {
       -- Semilla idempotente de Chofer 2 (driver2@logitrack.com) si no existe
       INSERT INTO users (id, email, password_hash, full_name, role, phone, is_active, kyc_status, kyc_verified_at)
       VALUES (
-        '22222222-2222-2222-2222-222222222222',
+        '33333333-3333-3333-3333-333333333333',
         'driver2@logitrack.com',
         '$2a$10$UUWM1YtjlFrdaGtbWLEH6.Unls3TePupkui3PX4KGLmgIRWTnSvci',
         'Carlos Méndez (Chofer 2)',
@@ -255,7 +255,7 @@ const ensureColumns = async () => {
         'VERIFIED',
         NOW()
       )
-      ON CONFLICT (email) DO NOTHING;
+      ON CONFLICT DO NOTHING;
 
       INSERT INTO drivers (id, user_id, vehicle_type, license_plate, is_available, status, kyc_status, kyc_verified_at)
       SELECT 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', u.id, 'VAN', 'LOG-202', true, 'IDLE', 'VERIFIED', NOW()
