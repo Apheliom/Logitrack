@@ -60,6 +60,8 @@ const ensureColumns = async () => {
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispute_resolution_notes TEXT;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS client_choice VARCHAR(20);
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispute_resolved_at TIMESTAMPTZ;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS excluded_driver_id UUID REFERENCES drivers(id) ON DELETE SET NULL;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS resend_of_order_id UUID REFERENCES orders(id) ON DELETE SET NULL;
 
       -- Columnas KYC (Conozca a su Cliente / Conductor) para Cédula y Reconocimiento Facial
       ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(20) DEFAULT 'UNVERIFIED';

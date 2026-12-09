@@ -82,6 +82,17 @@ const getAllOrders = async (req, res) => {
 
     if (unassigned === 'true') {
       queryText += ` AND o.assigned_driver_id IS NULL AND o.status IN ('PENDING', 'ASSIGNED')`;
+      if (req.user?.role === 'DRIVER') {
+        let requesterDriverId = req.user.driver_id;
+        if (!requesterDriverId) {
+          const drv = await db.query('SELECT id FROM drivers WHERE user_id = $1', [req.user.id]);
+          requesterDriverId = drv.rows[0]?.id || null;
+        }
+        if (requesterDriverId) {
+          params.push(requesterDriverId);
+          queryText += ` AND (o.excluded_driver_id IS NULL OR o.excluded_driver_id <> $${params.length})`;
+        }
+      }
     }
 
     queryText += ` ORDER BY o.created_at DESC LIMIT $${params.length + 1}`;
@@ -616,6 +627,13 @@ const claimOrder = async (req, res) => {
       }
 
       const order = checkRes.rows[0];
+      if (order.excluded_driver_id && String(order.excluded_driver_id) === String(driverId)) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({
+          success: false,
+          message: 'No puedes tomar esta orden de reenvío porque fuiste el conductor asignado en el envío original.'
+        });
+      }
       if (order.assigned_driver_id && order.status !== 'PENDING') {
         await client.query('ROLLBACK');
         return res.status(400).json({
@@ -1529,21 +1547,59 @@ const submitDisputeClientChoice = async (req, res) => {
     }
 
     let upd;
+    let resendOrder = null;
     if (choice === 'RESEND') {
+      // Cerrar orden original manteniendo su conductor original para historial
       upd = await db.query(
         `UPDATE orders
-         SET status = 'PENDING',
-             assigned_driver_id = NULL,
-             is_disputed = false,
+         SET is_disputed = false,
              dispute_status = 'RESEND_REQUESTED',
              client_choice = 'RESEND',
-             near_notified_at = NULL,
-             delivered_at = NULL,
-             signature_data = NULL,
              updated_at = NOW()
          WHERE id = $1
          RETURNING *`,
         [id]
+      );
+
+      // Crear nueva orden PENDING para que OTRO conductor la tome (excluyendo al original)
+      const resendTracking = generateTrackingNumber();
+      const resendNotes = `REENVÍO DE GUÍA ${ord.tracking_number}: ${ord.delivery_notes || 'Reposición aprobada por Despacho Central'}`;
+      const insResend = await db.query(
+        `INSERT INTO orders
+          (tracking_number, client_user_id, client_name, client_phone, delivery_address,
+           dest_lat, dest_lng, priority, status, assigned_driver_id, delivery_notes,
+           total_amount, order_items, excluded_driver_id, resend_of_order_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'HIGH', 'PENDING', NULL, $8, 0.00, $9, $10, $11)
+         RETURNING *`,
+        [
+          resendTracking,
+          ord.client_user_id,
+          ord.client_name,
+          ord.client_phone,
+          ord.delivery_address,
+          ord.dest_lat,
+          ord.dest_lng,
+          resendNotes,
+          JSON.stringify(ord.order_items || []),
+          ord.assigned_driver_id || null,
+          ord.id
+        ]
+      );
+      resendOrder = insResend.rows[0];
+
+      // Copiar detalle de ítems (sin volver a descontar stock)
+      await db.query(
+        `INSERT INTO order_items_detail (order_id, product_id, product_name, unit_price, quantity)
+         SELECT $1, product_id, product_name, unit_price, quantity
+         FROM order_items_detail
+         WHERE order_id = $2`,
+        [resendOrder.id, ord.id]
+      );
+
+      await db.query(
+        `INSERT INTO order_status_logs (order_id, previous_status, new_status, changed_by, notes)
+         VALUES ($1, NULL, 'PENDING', $2, $3)`,
+        [resendOrder.id, req.user.id, `Orden de reenvío generada desde ${ord.tracking_number} (conductor original excluido).`]
       );
     } else {
       upd = await db.query(
@@ -1566,7 +1622,9 @@ const submitDisputeClientChoice = async (req, res) => {
         id,
         choice === 'RESEND' ? 'RESEND_REQUESTED' : 'REFUNDED',
         req.user.id,
-        choice === 'RESEND' ? 'Cliente solicitó reenvío del pedido.' : 'Cliente solicitó reembolso del pedido.'
+        choice === 'RESEND'
+          ? `Cliente solicitó reenvío. Nueva guía creada: ${resendOrder?.tracking_number}.`
+          : 'Cliente solicitó reembolso del pedido.'
       ]
     );
 
@@ -1574,21 +1632,31 @@ const submitDisputeClientChoice = async (req, res) => {
       `INSERT INTO system_notifications (role_target, title, message, type, reference_id)
        VALUES ('ADMIN', $1, $2, 'INFO', $3) RETURNING *`,
       [
-        choice === 'RESEND' ? `Reenvío Solicitado · ${ord.tracking_number}` : `Reembolso Solicitado · ${ord.tracking_number}`,
-        `${ord.client_name} eligió ${choice === 'RESEND' ? 'el REENVÍO de su pedido' : 'el REEMBOLSO total'} tras resolver la disputa.`,
-        ord.tracking_number
+        choice === 'RESEND'
+          ? `Nueva Orden de Reenvío · ${resendOrder?.tracking_number}`
+          : `Reembolso Solicitado · ${ord.tracking_number}`,
+        choice === 'RESEND'
+          ? `${ord.client_name} eligió REENVÍO de ${ord.tracking_number}. Se creó la nueva orden ${resendOrder?.tracking_number} disponible para otro conductor.`
+          : `${ord.client_name} eligió el REEMBOLSO total tras resolver la disputa.`,
+        resendOrder?.tracking_number || ord.tracking_number
       ]
     );
 
     if (req.app.get('io')) {
       req.app.get('io').emit('order:updated', updatedOrder);
+      if (resendOrder) {
+        req.app.get('io').emit('order:created', resendOrder);
+      }
       if (adminNotif.rows[0]) req.app.get('io').emit('notification:new', adminNotif.rows[0]);
     }
 
     return res.status(200).json({
       success: true,
-      message: choice === 'RESEND' ? 'Reenvío programado en Despacho Central.' : 'Reembolso confirmado.',
-      order: updatedOrder
+      message: choice === 'RESEND'
+        ? `Reenvío creado con nueva guía ${resendOrder?.tracking_number} para otro conductor.`
+        : 'Reembolso confirmado.',
+      order: updatedOrder,
+      resend_order: resendOrder
     });
   } catch (err) {
     console.error('[OrderController.submitDisputeClientChoice Error]', err);
