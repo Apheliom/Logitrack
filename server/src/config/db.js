@@ -147,6 +147,29 @@ const ensureColumns = async () => {
       CREATE INDEX IF NOT EXISTS idx_products_active_cat ON products(is_active, category);
       CREATE INDEX IF NOT EXISTS idx_products_created ON products(created_at DESC);
 
+      -- Columnas extendidas de Inventario (SKU, stock mínimo, costo unitario)
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS sku VARCHAR(64);
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS min_stock INT NOT NULL DEFAULT 5;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_price NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
+
+      -- Movimientos de inventario para bitácora forense
+      CREATE TABLE IF NOT EXISTS inventory_movements (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        product_id VARCHAR(64) REFERENCES products(id) ON DELETE SET NULL,
+        product_name VARCHAR(160) NOT NULL,
+        movement_type VARCHAR(40) NOT NULL,
+        quantity_delta INT NOT NULL DEFAULT 0,
+        previous_stock INT NOT NULL DEFAULT 0,
+        new_stock INT NOT NULL DEFAULT 0,
+        order_id UUID REFERENCES orders(id) ON DELETE SET NULL,
+        actor_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        notes TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_inv_mov_created ON inventory_movements(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_inv_mov_product ON inventory_movements(product_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_inv_mov_type ON inventory_movements(movement_type);
+
       -- Carrito persistente por usuario (3FN)
       CREATE TABLE IF NOT EXISTS cart_items (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

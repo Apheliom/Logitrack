@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { LogiTrackLogo } from './Brand/LogiTrackLogo';
 import { NotificationMenu } from './Notifications/NotificationMenu';
-import { LogOut, Radio, Package, Navigation, LayoutDashboard, ShoppingBag, BarChart3, ClipboardList, Truck, User } from 'lucide-react';
+import { LogOut, Radio, Package, Navigation, LayoutDashboard, ShoppingBag, BarChart3, ClipboardList, Truck, User, Boxes, History } from 'lucide-react';
 
 export const Navbar = () => {
   const { user, logout } = useAuth();
@@ -38,9 +38,10 @@ export const Navbar = () => {
       {user.role === 'ADMIN' && (
         <>
           <NavLink to="/admin" icon={LayoutDashboard} label="Panel & Mapa" compact={compact} />
-          <NavLink to="/admin/products" icon={ShoppingBag} label="Productos" compact={compact} />
+          <NavLink to="/admin/inventory" icon={Boxes} label="Inventario" compact={compact} />
           <NavLink to="/admin/drivers" icon={Truck} label="Conductores" compact={compact} />
-          <NavLink to="/admin/analytics" icon={BarChart3} label={compact ? 'Estadísticas' : 'Estadísticas & Bitácora'} compact={compact} />
+          <NavLink to="/admin/analytics" icon={BarChart3} label="Estadísticas" compact={compact} />
+          <NavLink to="/admin/audit" icon={History} label="Bitácora" compact={compact} />
         </>
       )}
 

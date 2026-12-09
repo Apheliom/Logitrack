@@ -8,6 +8,7 @@ const {
   claimOrder,
   getMyOrders,
   getAnalyticsAndAudit,
+  getUnifiedAuditLogs,
   submitOrderFeedback,
   getProductCatalogStats,
   submitDisputePeerTip,
@@ -24,6 +25,7 @@ router.get('/store/product-stats', getProductCatalogStats);
 // Endpoints protegidos
 router.get('/my-orders', verifyToken, getMyOrders);
 router.get('/analytics/overview', verifyToken, requireRole(['ADMIN']), getAnalyticsAndAudit);
+router.get('/audit/logs', verifyToken, requireRole(['ADMIN']), getUnifiedAuditLogs);
 router.patch('/:id/claim', verifyToken, requireRole(['ADMIN', 'DRIVER']), claimOrder);
 router.post('/:id/dispute-tip', verifyToken, requireRole(['ADMIN', 'DRIVER']), submitDisputePeerTip);
 router.get('/:id/dispute-tips', verifyToken, requireRole(['ADMIN', 'DRIVER']), getDisputePeerTips);

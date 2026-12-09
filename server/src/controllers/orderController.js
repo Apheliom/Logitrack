@@ -112,18 +112,58 @@ const createOrder = async (req, res) => {
 
       const newOrder = result.rows[0];
 
-      // Insertar ítems normalizados en order_items_detail (3FN)
+      // Insertar ítems normalizados en order_items_detail (3FN) y descontar stock en inventario
+      let stockChanged = false;
       if (Array.isArray(order_items) && order_items.length > 0) {
         for (const item of order_items) {
           const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
           const unitPrice = Math.max(0, Number(item.price) || 0);
           const prodId = item.id ? String(item.id) : null;
-          // Verificar si el producto existe en tabla products para respetar FK
           let validProductId = null;
+
           if (prodId) {
-            const pCheck = await client.query('SELECT id FROM products WHERE id = $1', [prodId]);
-            if (pCheck.rows.length > 0) validProductId = prodId;
+            const pCheck = await client.query(
+              'SELECT id, name, stock, is_active FROM products WHERE id = $1 FOR UPDATE',
+              [prodId]
+            );
+            if (pCheck.rows.length > 0) {
+              const prod = pCheck.rows[0];
+              if (!prod.is_active) {
+                const e = new Error(`El producto "${prod.name}" ya no está disponible en el catálogo.`);
+                e.statusCode = 409;
+                throw e;
+              }
+              if (prod.stock < qty) {
+                const e = new Error(`Stock insuficiente para "${prod.name}". Disponible: ${prod.stock}, solicitado: ${qty}.`);
+                e.statusCode = 409;
+                throw e;
+              }
+
+              const newStock = prod.stock - qty;
+              await client.query(
+                'UPDATE products SET stock = $1, updated_at = NOW() WHERE id = $2',
+                [newStock, prod.id]
+              );
+              await client.query(
+                `INSERT INTO inventory_movements
+                  (product_id, product_name, movement_type, quantity_delta, previous_stock, new_stock, order_id, actor_user_id, notes)
+                 VALUES ($1, $2, 'OUT_SALE', $3, $4, $5, $6, $7, $8)`,
+                [
+                  prod.id,
+                  prod.name,
+                  -qty,
+                  prod.stock,
+                  newStock,
+                  newOrder.id,
+                  req.user ? req.user.id : null,
+                  `Venta automática en orden ${newOrder.tracking_number}`
+                ]
+              );
+              validProductId = prod.id;
+              stockChanged = true;
+            }
           }
+
           await client.query(
             `INSERT INTO order_items_detail (order_id, product_id, product_name, unit_price, quantity)
              VALUES ($1, $2, $3, $4, $5)`,
@@ -149,6 +189,9 @@ const createOrder = async (req, res) => {
       // Notificar vía Socket.io si la instancia global está disponible
       if (req.app.get('io')) {
         req.app.get('io').emit('order:created', newOrder);
+        if (stockChanged) {
+          req.app.get('io').emit('catalog:updated', { action: 'stock_deducted', orderId: newOrder.id });
+        }
       }
 
       return res.status(201).json({
@@ -164,9 +207,9 @@ const createOrder = async (req, res) => {
     }
   } catch (err) {
     console.error('[OrderController.createOrder Error]', err);
-    return res.status(500).json({
+    return res.status(err.statusCode || 500).json({
       success: false,
-      message: 'Error al registrar la orden de entrega.',
+      message: err.statusCode ? err.message : 'Error al registrar la orden de entrega.',
       error: err.message
     });
   }
@@ -1017,6 +1060,140 @@ const acknowledgeReturnOrder = async (req, res) => {
   }
 };
 
+// Bitácora Unificada del Sistema (Inventario + Pedidos + Eventos KYC/Sistema) con filtros avanzados
+const getUnifiedAuditLogs = async (req, res) => {
+  try {
+    const {
+      module = 'ALL',
+      action = 'ALL',
+      role = 'ALL',
+      q = '',
+      from = '',
+      to = '',
+      limit = 200
+    } = req.query;
+
+    const safeLimit = Math.min(500, Math.max(10, parseInt(limit, 10) || 200));
+    const params = [];
+    const whereClauses = [];
+
+    if (module && module !== 'ALL') {
+      params.push(module.toUpperCase());
+      whereClauses.push(`module = $${params.length}`);
+    }
+    if (action && action !== 'ALL') {
+      params.push(action.toUpperCase());
+      whereClauses.push(`UPPER(action_type) = $${params.length}`);
+    }
+    if (role && role !== 'ALL') {
+      params.push(role.toUpperCase());
+      whereClauses.push(`UPPER(actor_role) = $${params.length}`);
+    }
+    if (q && q.trim()) {
+      params.push(`%${q.trim()}%`);
+      const idx = params.length;
+      whereClauses.push(`(
+        COALESCE(reference_code, '') ILIKE $${idx}
+        OR COALESCE(entity_name, '') ILIKE $${idx}
+        OR COALESCE(actor_name, '') ILIKE $${idx}
+        OR COALESCE(details, '') ILIKE $${idx}
+        OR COALESCE(action_type, '') ILIKE $${idx}
+      )`);
+    }
+    if (from) {
+      params.push(from);
+      whereClauses.push(`created_at >= $${params.length}::date`);
+    }
+    if (to) {
+      params.push(to);
+      whereClauses.push(`created_at < ($${params.length}::date + INTERVAL '1 day')`);
+    }
+
+    const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+    params.push(safeLimit);
+
+    const queryText = `
+      WITH unified_events AS (
+        SELECT
+          im.id::text AS id,
+          'INVENTORY'::text AS module,
+          im.movement_type::text AS action_type,
+          COALESCE(o.tracking_number, im.product_id, 'SKU')::text AS reference_code,
+          im.product_name::text AS entity_name,
+          im.quantity_delta::int AS quantity_delta,
+          im.previous_stock::int AS previous_stock,
+          im.new_stock::int AS new_stock,
+          COALESCE(u.full_name, 'Sistema Automático')::text AS actor_name,
+          COALESCE(u.role, 'SYSTEM')::text AS actor_role,
+          COALESCE(im.notes, '')::text AS details,
+          im.created_at
+        FROM inventory_movements im
+        LEFT JOIN users u ON im.actor_user_id = u.id
+        LEFT JOIN orders o ON im.order_id = o.id
+
+        UNION ALL
+
+        SELECT
+          l.id::text AS id,
+          'ORDERS'::text AS module,
+          l.new_status::text AS action_type,
+          COALESCE(o.tracking_number, l.order_id::text)::text AS reference_code,
+          COALESCE(o.client_name, 'Orden')::text AS entity_name,
+          NULL::int AS quantity_delta,
+          NULL::int AS previous_stock,
+          NULL::int AS new_stock,
+          COALESCE(u.full_name, 'Sistema Automático')::text AS actor_name,
+          COALESCE(u.role, 'SYSTEM')::text AS actor_role,
+          TRIM(CONCAT(
+            CASE WHEN l.previous_status IS NOT NULL THEN CONCAT('[', l.previous_status, ' -> ', l.new_status, '] ') ELSE CONCAT('[', l.new_status, '] ') END,
+            COALESCE(l.notes, '')
+          ))::text AS details,
+          l.created_at
+        FROM order_status_logs l
+        LEFT JOIN orders o ON l.order_id = o.id
+        LEFT JOIN users u ON l.changed_by = u.id
+
+        UNION ALL
+
+        SELECT
+          sn.id::text AS id,
+          'SYSTEM'::text AS module,
+          COALESCE(sn.type, 'INFO')::text AS action_type,
+          COALESCE(sn.reference_id, 'SYS')::text AS reference_code,
+          sn.title::text AS entity_name,
+          NULL::int AS quantity_delta,
+          NULL::int AS previous_stock,
+          NULL::int AS new_stock,
+          COALESCE(u.full_name, COALESCE(sn.role_target, 'Sistema'))::text AS actor_name,
+          COALESCE(u.role, 'SYSTEM')::text AS actor_role,
+          sn.message::text AS details,
+          sn.created_at
+        FROM system_notifications sn
+        LEFT JOIN users u ON sn.user_id = u.id
+      )
+      SELECT *
+      FROM unified_events
+      ${whereSql}
+      ORDER BY created_at DESC
+      LIMIT $${params.length}
+    `;
+
+    const result = await db.query(queryText, params);
+    return res.status(200).json({
+      success: true,
+      count: result.rows.length,
+      logs: result.rows
+    });
+  } catch (err) {
+    console.error('[OrderController.getUnifiedAuditLogs Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al consultar la bitácora unificada.',
+      error: err.message
+    });
+  }
+};
+
 module.exports = {
   getAllOrders,
   createOrder,
@@ -1025,6 +1202,7 @@ module.exports = {
   claimOrder,
   getMyOrders,
   getAnalyticsAndAudit,
+  getUnifiedAuditLogs,
   submitOrderFeedback,
   getProductCatalogStats,
   submitDisputePeerTip,

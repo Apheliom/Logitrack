@@ -27,8 +27,11 @@ const getActiveProducts = async (req, res) => {
 const getAllProductsAdmin = async (req, res) => {
   try {
     const result = await db.query(
-      `SELECT p.id, p.name, p.category, p.price::float AS price, p.description, p.image_url,
-              p.stock, p.is_active, p.created_at, p.updated_at,
+      `SELECT p.id, p.sku, p.name, p.category, p.price::float AS price,
+              COALESCE(p.cost_price, 0)::float AS cost_price,
+              p.description, p.image_url,
+              p.stock, COALESCE(p.min_stock, 5)::int AS min_stock,
+              p.is_active, p.created_at, p.updated_at,
               COALESCE(SUM(oid.quantity), 0)::int AS total_sold
        FROM products p
        LEFT JOIN order_items_detail oid ON oid.product_id = p.id
@@ -52,7 +55,17 @@ const getAllProductsAdmin = async (req, res) => {
 // Crear producto desde panel administrativo (sin programar)
 const createProduct = async (req, res) => {
   try {
-    const { name, category, price, description, image_url, stock = 50 } = req.body;
+    const {
+      sku,
+      name,
+      category,
+      price,
+      cost_price = 0,
+      description,
+      image_url,
+      stock = 50,
+      min_stock = 5
+    } = req.body;
 
     if (!name?.trim() || !category?.trim() || price === undefined || !description?.trim() || !image_url?.trim()) {
       return res.status(400).json({
@@ -62,7 +75,9 @@ const createProduct = async (req, res) => {
     }
 
     const numericPrice = Number(price);
+    const numericCost = Math.max(0, Number(cost_price) || 0);
     const numericStock = Math.max(0, parseInt(stock, 10) || 0);
+    const numericMinStock = Math.max(0, parseInt(min_stock, 10) || 5);
     if (isNaN(numericPrice) || numericPrice < 0) {
       return res.status(400).json({
         success: false,
@@ -71,28 +86,44 @@ const createProduct = async (req, res) => {
     }
 
     const result = await db.query(
-      `INSERT INTO products (name, category, price, description, image_url, stock, is_active, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, true, $7)
-       RETURNING id, name, category, price::float AS price, description, image_url, stock, is_active, created_at`,
+      `INSERT INTO products (sku, name, category, price, cost_price, description, image_url, stock, min_stock, is_active, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, $10)
+       RETURNING id, sku, name, category, price::float AS price, cost_price::float AS cost_price, description, image_url, stock, min_stock, is_active, created_at`,
       [
+        sku ? sku.trim().toUpperCase() : null,
         name.trim(),
         category.trim(),
         numericPrice,
+        numericCost,
         description.trim(),
         image_url.trim(),
         numericStock,
+        numericMinStock,
         req.user?.id || null
       ]
     );
 
     const newProduct = result.rows[0];
+    await db.query(
+      `INSERT INTO inventory_movements
+        (product_id, product_name, movement_type, quantity_delta, previous_stock, new_stock, actor_user_id, notes)
+       VALUES ($1, $2, 'PRODUCT_CREATED', $3, 0, $3, $4, $5)`,
+      [
+        newProduct.id,
+        newProduct.name,
+        numericStock,
+        req.user?.id || null,
+        `Alta inicial en inventario (${newProduct.sku || newProduct.id.slice(0, 8)})`
+      ]
+    );
+
     if (req.app.get('io')) {
       req.app.get('io').emit('catalog:updated', { action: 'created', product: newProduct });
     }
 
     return res.status(201).json({
       success: true,
-      message: 'Producto creado y publicado en el catálogo.',
+      message: 'Producto creado y publicado en el inventario.',
       product: newProduct
     });
   } catch (err) {
@@ -109,44 +140,73 @@ const createProduct = async (req, res) => {
 const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, category, price, description, image_url, stock, is_active } = req.body;
+    const { sku, name, category, price, cost_price, description, image_url, stock, min_stock, is_active } = req.body;
 
     const numericPrice = price !== undefined ? Number(price) : null;
     if (numericPrice !== null && (isNaN(numericPrice) || numericPrice < 0)) {
       return res.status(400).json({ success: false, message: 'Precio inválido.' });
     }
-
+    const numericCost = cost_price !== undefined ? Math.max(0, Number(cost_price) || 0) : null;
     const numericStock = stock !== undefined ? Math.max(0, parseInt(stock, 10) || 0) : null;
+    const numericMinStock = min_stock !== undefined ? Math.max(0, parseInt(min_stock, 10) || 0) : null;
+
+    const prevRes = await db.query('SELECT id, name, stock FROM products WHERE id = $1', [id]);
+    if (prevRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Producto no encontrado.' });
+    }
+    const prevStock = prevRes.rows[0].stock;
 
     const result = await db.query(
       `UPDATE products
-       SET name = COALESCE($1, name),
-           category = COALESCE($2, category),
-           price = COALESCE($3, price),
-           description = COALESCE($4, description),
-           image_url = COALESCE($5, image_url),
-           stock = COALESCE($6, stock),
-           is_active = COALESCE($7, is_active),
+       SET sku = COALESCE($1, sku),
+           name = COALESCE($2, name),
+           category = COALESCE($3, category),
+           price = COALESCE($4, price),
+           cost_price = COALESCE($5, cost_price),
+           description = COALESCE($6, description),
+           image_url = COALESCE($7, image_url),
+           stock = COALESCE($8, stock),
+           min_stock = COALESCE($9, min_stock),
+           is_active = COALESCE($10, is_active),
            updated_at = NOW()
-       WHERE id = $8
-       RETURNING id, name, category, price::float AS price, description, image_url, stock, is_active, updated_at`,
+       WHERE id = $11
+       RETURNING id, sku, name, category, price::float AS price, cost_price::float AS cost_price, description, image_url, stock, min_stock, is_active, updated_at`,
       [
+        sku !== undefined ? (sku ? sku.trim().toUpperCase() : null) : null,
         name ? name.trim() : null,
         category ? category.trim() : null,
         numericPrice,
+        numericCost,
         description ? description.trim() : null,
         image_url ? image_url.trim() : null,
         numericStock,
+        numericMinStock,
         is_active !== undefined ? Boolean(is_active) : null,
         id
       ]
     );
 
-    if (result.rows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Producto no encontrado.' });
-    }
-
     const updated = result.rows[0];
+    const delta = updated.stock - prevStock;
+    const movementType = delta > 0 ? 'ADJUST_IN' : delta < 0 ? 'ADJUST_OUT' : 'PRODUCT_UPDATED';
+    await db.query(
+      `INSERT INTO inventory_movements
+        (product_id, product_name, movement_type, quantity_delta, previous_stock, new_stock, actor_user_id, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        updated.id,
+        updated.name,
+        movementType,
+        delta,
+        prevStock,
+        updated.stock,
+        req.user?.id || null,
+        delta !== 0
+          ? `Edición de ficha con ajuste de stock (${prevStock} -> ${updated.stock})`
+          : 'Actualización de ficha / estado de producto'
+      ]
+    );
+
     if (req.app.get('io')) {
       req.app.get('io').emit('catalog:updated', { action: 'updated', product: updated });
     }
@@ -166,10 +226,101 @@ const updateProduct = async (req, res) => {
   }
 };
 
+// Ajuste rápido de stock con registro forense en bitácora
+const adjustProductStock = async (req, res) => {
+  const client = await db.pool.connect();
+  try {
+    const { id } = req.params;
+    const { delta, movement_type, notes } = req.body;
+    const parsedDelta = parseInt(delta, 10);
+
+    if (isNaN(parsedDelta) || parsedDelta === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'El ajuste de unidades (delta) debe ser un entero distinto de cero.'
+      });
+    }
+
+    await client.query('BEGIN');
+    const prodRes = await client.query(
+      'SELECT id, name, stock FROM products WHERE id = $1 FOR UPDATE',
+      [id]
+    );
+    if (prodRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, message: 'Producto no encontrado.' });
+    }
+
+    const prod = prodRes.rows[0];
+    const nextStock = prod.stock + parsedDelta;
+    if (nextStock < 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        success: false,
+        message: `El ajuste dejaría el stock en negativo (${nextStock}). Disponible actual: ${prod.stock}.`
+      });
+    }
+
+    const updatedRes = await client.query(
+      `UPDATE products
+       SET stock = $1, updated_at = NOW()
+       WHERE id = $2
+       RETURNING id, sku, name, category, price::float AS price, cost_price::float AS cost_price, description, image_url, stock, min_stock, is_active, updated_at`,
+      [nextStock, prod.id]
+    );
+
+    const resolvedType = movement_type || (parsedDelta > 0 ? 'IN_RESTOCK' : 'ADJUST_OUT');
+    await client.query(
+      `INSERT INTO inventory_movements
+        (product_id, product_name, movement_type, quantity_delta, previous_stock, new_stock, actor_user_id, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        prod.id,
+        prod.name,
+        resolvedType,
+        parsedDelta,
+        prod.stock,
+        nextStock,
+        req.user?.id || null,
+        notes?.trim() || (parsedDelta > 0 ? 'Reposición manual de inventario' : 'Ajuste / salida manual de inventario')
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    const updated = updatedRes.rows[0];
+    if (req.app.get('io')) {
+      req.app.get('io').emit('catalog:updated', { action: 'stock_adjusted', product: updated });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Stock actualizado y registrado en bitácora.',
+      product: updated
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[ProductController.adjustProductStock Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al ajustar stock del producto.',
+      error: err.message
+    });
+  } finally {
+    client.release();
+  }
+};
+
 // Eliminar o desactivar producto (preserva integridad histórica si tiene órdenes)
 const deleteProduct = async (req, res) => {
   try {
     const { id } = req.params;
+
+    const existing = await db.query('SELECT id, name, stock FROM products WHERE id = $1', [id]);
+    if (existing.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Producto no encontrado.' });
+    }
+    const targetProd = existing.rows[0];
 
     // Quitar de carritos activos primero
     await db.query('DELETE FROM cart_items WHERE product_id = $1', [id]);
@@ -182,11 +333,24 @@ const deleteProduct = async (req, res) => {
     if (histCheck.rows.length > 0) {
       await db.query('UPDATE products SET is_active = false, updated_at = NOW() WHERE id = $1', [id]);
     } else {
-      const delRes = await db.query('DELETE FROM products WHERE id = $1 RETURNING id', [id]);
-      if (delRes.rows.length === 0) {
-        return res.status(404).json({ success: false, message: 'Producto no encontrado.' });
-      }
+      await db.query('DELETE FROM products WHERE id = $1', [id]);
     }
+
+    await db.query(
+      `INSERT INTO inventory_movements
+        (product_id, product_name, movement_type, quantity_delta, previous_stock, new_stock, actor_user_id, notes)
+       VALUES ($1, $2, 'PRODUCT_DELETED', 0, $3, $4, $5, $6)`,
+      [
+        histCheck.rows.length > 0 ? targetProd.id : null,
+        targetProd.name,
+        targetProd.stock,
+        histCheck.rows.length > 0 ? targetProd.stock : 0,
+        req.user?.id || null,
+        histCheck.rows.length > 0
+          ? 'Producto archivado (mantiene historial de órdenes)'
+          : 'Producto eliminado permanentemente del inventario'
+      ]
+    );
 
     if (req.app.get('io')) {
       req.app.get('io').emit('catalog:updated', { action: 'deleted', productId: id });
@@ -213,5 +377,6 @@ module.exports = {
   getAllProductsAdmin,
   createProduct,
   updateProduct,
+  adjustProductStock,
   deleteProduct
 };
