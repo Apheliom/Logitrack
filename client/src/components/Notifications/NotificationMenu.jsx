@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import {
   Bell,
@@ -19,6 +20,7 @@ export const NotificationMenu = ({ dark = false }) => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const menuRef = useRef(null);
+  const { user } = useAuth();
   const { socket } = useSocket();
 
   // Reproductor nativo de tono de alerta pericial (Web Audio API)
@@ -77,17 +79,27 @@ export const NotificationMenu = ({ dark = false }) => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Escuchar notificaciones entrantes vía Socket.io
+  // Escuchar notificaciones entrantes vía Socket.io (segmentado por usuario y rol)
   useEffect(() => {
-    if (!socket) return;
+    if (!socket || !user) return;
+
+    const isRelevantToUser = (notif) => {
+      if (!notif) return false;
+      if (notif.user_id && String(notif.user_id) === String(user.id)) return true;
+      if (notif.role_target === 'ALL') return true;
+      if (notif.role_target && notif.role_target === user.role) return true;
+      return false;
+    };
 
     const handleNewNotif = (notif) => {
+      if (!isRelevantToUser(notif)) return;
       playAlertTone(notif.type);
       setNotifications(prev => [notif, ...prev.filter(n => n.id !== notif.id)]);
       setUnreadCount(prev => prev + 1);
     };
 
     const handleDispute = (disputeData) => {
+      if (user.role !== 'ADMIN') return;
       playAlertTone('DISPUTE');
       const disputeNotif = {
         id: `disp-${disputeData.order_id}-${Date.now()}`,
@@ -109,7 +121,7 @@ export const NotificationMenu = ({ dark = false }) => {
       socket.off('notification:new', handleNewNotif);
       socket.off('alert:delivery_dispute', handleDispute);
     };
-  }, [socket]);
+  }, [socket, user?.id, user?.role]);
 
   const handleMarkAsRead = async (id, e) => {
     e?.stopPropagation();

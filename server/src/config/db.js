@@ -53,6 +53,7 @@ const ensureColumns = async () => {
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispute_trail JSONB DEFAULT '[]'::jsonb;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS driver_return_ack BOOLEAN DEFAULT false;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS driver_return_ack_at TIMESTAMPTZ;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS near_notified_at TIMESTAMPTZ;
 
       -- Columnas KYC (Conozca a su Cliente / Conductor) para Cédula y Reconocimiento Facial
       ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(20) DEFAULT 'UNVERIFIED';
@@ -170,17 +171,30 @@ const ensureColumns = async () => {
       CREATE INDEX IF NOT EXISTS idx_inv_mov_product ON inventory_movements(product_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_inv_mov_type ON inventory_movements(movement_type);
 
-      -- Reseñas y calificaciones de clientes compradores por producto
+      -- Reseñas y calificaciones de clientes compradores por producto (1 reseña por compra/orden)
       CREATE TABLE IF NOT EXISTS product_reviews (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         product_id VARCHAR(64) NOT NULL REFERENCES products(id) ON DELETE CASCADE,
         user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        order_id UUID REFERENCES orders(id) ON DELETE CASCADE,
         rating INT NOT NULL CHECK (rating BETWEEN 1 AND 5),
         comment TEXT NOT NULL,
-        created_at TIMESTAMPTZ DEFAULT NOW(),
-        CONSTRAINT uq_product_review_user UNIQUE (product_id, user_id)
+        created_at TIMESTAMPTZ DEFAULT NOW()
       );
+      ALTER TABLE product_reviews ADD COLUMN IF NOT EXISTS order_id UUID REFERENCES orders(id) ON DELETE CASCADE;
+      ALTER TABLE product_reviews DROP CONSTRAINT IF EXISTS uq_product_review_user;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_product_review_per_order ON product_reviews(product_id, user_id, order_id);
       CREATE INDEX IF NOT EXISTS idx_product_reviews_prod ON product_reviews(product_id, created_at DESC);
+
+      -- Likes en reseñas de productos
+      CREATE TABLE IF NOT EXISTS product_review_likes (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        review_id UUID NOT NULL REFERENCES product_reviews(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        CONSTRAINT uq_review_like_user UNIQUE (review_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_review_likes_review ON product_review_likes(review_id);
 
       -- Carrito persistente por usuario (3FN)
       CREATE TABLE IF NOT EXISTS cart_items (

@@ -3,13 +3,12 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useSocket } from '../context/SocketContext';
 import { LiveFleetMap } from '../components/Map/LiveFleetMap';
-import { CreateOrderModal } from '../components/Orders/CreateOrderModal';
 import { Badge } from '../components/UI/Badge';
 import { MetricCard } from '../components/UI/MetricCard';
 import { PageHero } from '../components/UI/PageHero';
 import {
   Package, Truck, CheckCircle2, Clock, Play, Square,
-  Plus, RefreshCw, ArrowUpRight, ArrowRight, Search, Filter, ShoppingBag,
+  RefreshCw, ArrowUpRight, ArrowRight, Search, Filter, ShoppingBag,
   AlertTriangle, ShieldAlert, MessageSquare, MapPin, X
 } from 'lucide-react';
 
@@ -19,7 +18,6 @@ export const AdminDashboard = () => {
   const [activeRoute, setActiveRoute] = useState(null);
   const [simRunning, setSimRunning] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [modalOpen, setModalOpen] = useState(false);
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [mapFilterDriver, setMapFilterDriver] = useState('ALL');
   const [mapSearch, setMapSearch] = useState('');
@@ -305,13 +303,6 @@ export const AdminDashboard = () => {
               <span>GPS Activo</span>
             </div>
             <button
-              onClick={() => setModalOpen(true)}
-              className="flex items-center gap-1.5 px-4 py-2.5 bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition"
-            >
-              <Plus className="w-4 h-4" strokeWidth={2.2} />
-              <span>Nueva entrega</span>
-            </button>
-            <button
               onClick={loadAll}
               className="p-2.5 rounded-xl border border-white/15 bg-white/10 hover:bg-white/20 text-slate-200 transition"
               title="Recargar"
@@ -539,8 +530,6 @@ export const AdminDashboard = () => {
           </table>
         </div>
       </div>
-
-      <CreateOrderModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onOrderCreated={o => setOrders(p => [o, ...p])} drivers={drivers} />
 
       {/* Modal de Aportes de la Flota para Órdenes en Disputa */}
       {tipsModalOrder && (

@@ -4,6 +4,7 @@ const {
   getActiveProducts,
   getProductDetailById,
   submitProductReview,
+  toggleReviewLike,
   getAllProductsAdmin,
   createProduct,
   updateProduct,
@@ -16,6 +17,7 @@ router.get('/', getActiveProducts);
 router.get('/admin/all', verifyToken, requireRole(['ADMIN']), getAllProductsAdmin);
 router.get('/:id', getProductDetailById);
 router.post('/:id/reviews', verifyToken, submitProductReview);
+router.post('/:id/reviews/:reviewId/like', verifyToken, toggleReviewLike);
 router.post('/', verifyToken, requireRole(['ADMIN']), createProduct);
 router.post('/:id/adjust-stock', verifyToken, requireRole(['ADMIN']), adjustProductStock);
 router.put('/:id', verifyToken, requireRole(['ADMIN']), updateProduct);

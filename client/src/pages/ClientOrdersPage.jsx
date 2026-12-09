@@ -247,11 +247,32 @@ export const ClientOrdersPage = () => {
 
                 {/* Detalle del Pedido y Destino */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <div className="p-3 bg-white/80 rounded-2xl border border-slate-200/70">
-                    <span className="text-slate-400 font-semibold block mb-1">Detalle del Pedido:</span>
-                    <p className="text-slate-800 font-medium">
-                      {order.delivery_notes || 'Despacho de Productos LogiTrack Express'}
-                    </p>
+                  <div className="p-3 bg-white/80 rounded-2xl border border-slate-200/70 space-y-2">
+                    <span className="text-slate-400 font-semibold block">Productos y Detalle de Compra:</span>
+                    {Array.isArray(order.order_items) && order.order_items.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {order.order_items.map((item, idx) => (
+                          <div key={`${order.id}-${item.id || idx}`} className="flex items-center justify-between gap-2 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/60">
+                            <span className="text-slate-800 font-medium truncate">
+                              {item.quantity || 1}x {item.name || 'Producto'}
+                            </span>
+                            {item.id && (
+                              <Link
+                                to={`/store/product/${item.id}?orderId=${order.id}#reviews`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[10px] font-bold shrink-0 transition"
+                              >
+                                <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+                                <span>Opinar</span>
+                              </Link>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-slate-800 font-medium">
+                        {order.delivery_notes || 'Despacho de Productos LogiTrack Express'}
+                      </p>
+                    )}
                     {order.total_amount && Number(order.total_amount) > 0 && (
                       <span className="text-emerald-700 font-bold text-xs mt-1 block">
                         Total Pagado: ${Number(order.total_amount).toFixed(2)}

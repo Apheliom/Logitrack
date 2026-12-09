@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, useLocation, Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -14,7 +14,8 @@ import {
   AlertCircle,
   MessageSquare,
   Package,
-  Send
+  Send,
+  ThumbsUp
 } from 'lucide-react';
 
 const GUEST_CART_KEY = 'logitrack_guest_cart';
@@ -22,11 +23,17 @@ const GUEST_CART_KEY = 'logitrack_guest_cart';
 export const ProductDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
   const { user } = useAuth();
+  const requestedOrderId = searchParams.get('orderId');
 
   const [product, setProduct] = useState(null);
   const [reviews, setReviews] = useState([]);
+  const [ratingBreakdown, setRatingBreakdown] = useState({ 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 });
+  const [hasPurchased, setHasPurchased] = useState(false);
   const [canReview, setCanReview] = useState(false);
+  const [reviewableOrders, setReviewableOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -47,11 +54,10 @@ export const ProductDetailPage = () => {
       if (res.success && res.product) {
         setProduct(res.product);
         setReviews(res.reviews || []);
+        setRatingBreakdown(res.rating_breakdown || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 });
+        setHasPurchased(Boolean(res.has_purchased));
         setCanReview(Boolean(res.can_review));
-        if (res.user_review) {
-          setRating(res.user_review.rating);
-          setComment(res.user_review.comment);
-        }
+        setReviewableOrders(res.reviewable_orders || []);
       } else {
         setError('Producto no encontrado.');
       }
@@ -65,6 +71,13 @@ export const ProductDetailPage = () => {
   useEffect(() => {
     loadProduct();
   }, [id, user?.id]);
+
+  useEffect(() => {
+    if (!loading && location.hash === '#reviews') {
+      const el = document.getElementById('reviews');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [loading, location.hash]);
 
   const handleAddToCart = async () => {
     if (!product || product.stock <= 0) return;
@@ -97,8 +110,17 @@ export const ProductDetailPage = () => {
     if (!comment.trim()) return;
     setSubmittingReview(true);
     try {
-      const res = await api.post(`/products/${id}/reviews`, { rating, comment });
+      const chosenOrder =
+        reviewableOrders.find((o) => String(o.order_id) === String(requestedOrderId)) ||
+        reviewableOrders[0];
+      const res = await api.post(`/products/${id}/reviews`, {
+        rating,
+        comment,
+        order_id: chosenOrder?.order_id || undefined
+      });
       if (res.success) {
+        setComment('');
+        setRating(5);
         setReviewMsg({ type: 'success', text: 'Tu comentario y calificación han sido publicados.' });
         await loadProduct();
       }
@@ -107,6 +129,25 @@ export const ProductDetailPage = () => {
     } finally {
       setSubmittingReview(false);
     }
+  };
+
+  const handleToggleLike = async (reviewId) => {
+    if (!user) {
+      navigate(`/login?redirect=${encodeURIComponent(`/store/product/${id}#reviews`)}`);
+      return;
+    }
+    try {
+      const res = await api.post(`/products/${id}/reviews/${reviewId}/like`, {});
+      if (res.success) {
+        setReviews((prev) =>
+          prev.map((r) =>
+            r.id === reviewId
+              ? { ...r, liked_by_me: res.liked, likes_count: res.likes_count }
+              : r
+          )
+        );
+      }
+    } catch (_) {}
   };
 
   if (loading) {
@@ -308,7 +349,7 @@ export const ProductDetailPage = () => {
       </div>
 
       {/* Sección de Reseñas y Comentarios de Compradores */}
-      <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-8 shadow-card space-y-6">
+      <div id="reviews" className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-8 shadow-card space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div>
             <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
@@ -316,28 +357,46 @@ export const ProductDetailPage = () => {
               <span>Opiniones de Clientes Compradores</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Comentarios verificados de usuarios que adquirieron este artículo en Tienda Express.
+              Comentarios verificados (1 reseña por cada compra realizada en Tienda Express).
             </p>
           </div>
 
-          <div className="flex items-center gap-3 bg-orange-50/80 border border-orange-200/70 px-4 py-2.5 rounded-2xl">
-            <span className="text-2xl font-black text-orange-600 font-mono">
-              {Number(product.avg_rating || 0).toFixed(1)}
-            </span>
-            <div className="text-xs">
-              <div className="flex items-center gap-0.5">
-                {[1, 2, 3, 4, 5].map((s) => (
-                  <Star
-                    key={s}
-                    className={`w-3.5 h-3.5 ${
-                      s <= Math.round(product.avg_rating || 0)
-                        ? 'fill-amber-400 text-amber-400'
-                        : 'text-slate-300'
-                    }`}
-                  />
-                ))}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 bg-orange-50/70 border border-orange-200/70 p-4 rounded-2xl">
+            <div className="flex items-center gap-3">
+              <span className="text-3xl font-black text-orange-600 font-mono">
+                {Number(product.avg_rating || 0).toFixed(1)}
+              </span>
+              <div className="text-xs">
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <Star
+                      key={s}
+                      className={`w-3.5 h-3.5 ${
+                        s <= Math.round(product.avg_rating || 0)
+                          ? 'fill-amber-400 text-amber-400'
+                          : 'text-slate-300'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <span className="text-slate-600 font-semibold">{reviews.length} reseñas</span>
               </div>
-              <span className="text-slate-600 font-semibold">{reviews.length} comentarios</span>
+            </div>
+
+            <div className="space-y-1 min-w-[150px] border-t sm:border-t-0 sm:border-l border-orange-200/80 pt-2 sm:pt-0 sm:pl-4">
+              {[5, 4, 3, 2, 1].map((star) => {
+                const count = ratingBreakdown[star] || 0;
+                const pct = reviews.length > 0 ? Math.round((count / reviews.length) * 100) : 0;
+                return (
+                  <div key={star} className="flex items-center gap-2 text-[10px]">
+                    <span className="w-5 font-bold text-slate-600">{star}★</span>
+                    <div className="flex-1 h-1.5 rounded-full bg-white overflow-hidden border border-orange-100">
+                      <div className="h-full bg-amber-400 rounded-full" style={{ width: `${pct}%` }} />
+                    </div>
+                    <span className="w-5 text-right text-slate-500 font-mono">{count}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -417,9 +476,11 @@ export const ProductDetailPage = () => {
                   <span>Reseñas exclusivas para compradores</span>
                 </div>
                 <p>
-                  {user
-                    ? 'Para garantizar opiniones reales, solo los clientes que hayan completado la compra de este producto pueden publicar un comentario.'
-                    : 'Inicia sesión con la cuenta con la que realizaste tu compra para dejar tu reseña.'}
+                  {!user
+                    ? 'Inicia sesión con la cuenta con la que realizaste tu compra para dejar tu reseña.'
+                    : hasPurchased
+                      ? 'Ya calificaste este producto para tus compras registradas (solo se permite 1 reseña por cada compra).'
+                      : 'Para garantizar opiniones reales, solo los clientes que hayan comprado este producto pueden publicar un comentario.'}
                 </p>
                 {!user && (
                   <Link
@@ -481,6 +542,25 @@ export const ProductDetailPage = () => {
                     </span>
                   </div>
                   <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{rev.comment}</p>
+                  <div className="pt-1 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleLike(rev.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold border transition ${
+                        rev.liked_by_me
+                          ? 'bg-orange-50 border-orange-300 text-orange-700'
+                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-orange-50/50 hover:text-orange-700'
+                      }`}
+                    >
+                      <ThumbsUp className={`w-3 h-3 ${rev.liked_by_me ? 'fill-orange-600 text-orange-600' : ''}`} />
+                      <span>Útil ({rev.likes_count || 0})</span>
+                    </button>
+                    {rev.tracking_number && (
+                      <span className="text-[10px] font-mono text-slate-400">
+                        Compra {rev.tracking_number}
+                      </span>
+                    )}
+                  </div>
                 </div>
               ))
             )}

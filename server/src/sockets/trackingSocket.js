@@ -5,6 +5,17 @@ const activeDriverRoutes = new Map();
 // Registro de sockets activos por driver_id para detectar desconexión real
 const onlineDriverSockets = new Map();
 
+const haversineMeters = (lat1, lon1, lat2, lon2) => {
+  const R = 6371000;
+  const toRad = (d) => (Number(d) * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
 module.exports = (io) => {
   io.on('connection', (socket) => {
     console.log(`[Socket.io] Nuevo cliente conectado: ${socket.id}`);
@@ -111,9 +122,11 @@ module.exports = (io) => {
             [data.driver_id, data.lat, data.lng]
           );
 
-          // Propagar coordenadas en tiempo real a las salas de tracking de los clientes
+          // Propagar coordenadas en tiempo real a las salas de tracking de los clientes y evaluar cercanía <= 100m
           const activeOrdersRes = await db.query(
-            `SELECT tracking_number FROM orders WHERE assigned_driver_id = $1 AND status IN ('ASSIGNED', 'IN_TRANSIT')`,
+            `SELECT id, tracking_number, client_user_id, dest_lat, dest_lng, status, near_notified_at
+             FROM orders
+             WHERE assigned_driver_id = $1 AND status IN ('ASSIGNED', 'IN_TRANSIT')`,
             [data.driver_id]
           );
           for (const row of activeOrdersRes.rows) {
@@ -123,6 +136,38 @@ module.exports = (io) => {
               lng: Number(data.lng),
               timestamp: new Date().toISOString()
             });
+
+            if (
+              row.status === 'IN_TRANSIT' &&
+              !row.near_notified_at &&
+              row.dest_lat != null &&
+              row.dest_lng != null &&
+              row.client_user_id
+            ) {
+              const distMeters = haversineMeters(data.lat, data.lng, row.dest_lat, row.dest_lng);
+              if (distMeters <= 100) {
+                const lockRes = await db.query(
+                  `UPDATE orders SET near_notified_at = NOW() WHERE id = $1 AND near_notified_at IS NULL RETURNING id`,
+                  [row.id]
+                );
+                if (lockRes.rows.length > 0) {
+                  const notifRes = await db.query(
+                    `INSERT INTO system_notifications (user_id, role_target, title, message, type, reference_id)
+                     VALUES ($1, NULL, $2, $3, 'WARNING', $4)
+                     RETURNING *`,
+                    [
+                      row.client_user_id,
+                      `¡Repartidor a ${Math.max(1, Math.round(distMeters))}m!`,
+                      `Tu repartidor de la guía ${row.tracking_number} está a menos de 100 metros. Mantente pendiente para recibir tu pedido.`,
+                      row.tracking_number
+                    ]
+                  );
+                  if (notifRes.rows[0]) {
+                    io.emit('notification:new', notifRes.rows[0]);
+                  }
+                }
+              }
+            }
           }
         } catch (_) {}
       }

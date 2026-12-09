@@ -29,7 +29,7 @@ const getActiveProducts = async (req, res) => {
   }
 };
 
-// Obtener ficha completa de un producto + reseñas de clientes compradores
+// Obtener ficha completa de un producto + reseñas de clientes compradores + likes + desglose
 const getProductDetailById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -49,49 +49,71 @@ const getProductDetailById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Producto no encontrado o no disponible.' });
     }
 
-    const reviewsRes = await db.query(
-      `SELECT pr.id, pr.rating, pr.comment, pr.created_at,
-              u.id AS user_id, u.full_name AS author_name, u.avatar_url AS author_avatar,
-              EXISTS (
-                SELECT 1
-                FROM order_items_detail oid
-                INNER JOIN orders o ON o.id = oid.order_id
-                WHERE oid.product_id = pr.product_id AND o.client_user_id = pr.user_id
-              ) AS verified_purchase
-       FROM product_reviews pr
-       INNER JOIN users u ON u.id = pr.user_id
-       WHERE pr.product_id = $1
-       ORDER BY pr.created_at DESC`,
-      [id]
-    );
-
-    let canReview = false;
-    let userReview = null;
+    let currentUserId = null;
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       try {
         const decoded = jwt.verify(authHeader.split(' ')[1], process.env.JWT_SECRET || 'fallback_secret_key');
-        if (decoded?.id) {
-          const boughtRes = await db.query(
-            `SELECT 1
-             FROM order_items_detail oid
-             INNER JOIN orders o ON o.id = oid.order_id
-             WHERE oid.product_id = $1 AND o.client_user_id = $2
-             LIMIT 1`,
-            [id, decoded.id]
-          );
-          canReview = boughtRes.rows.length > 0;
-          userReview = reviewsRes.rows.find((r) => r.user_id === decoded.id) || null;
-        }
+        if (decoded?.id) currentUserId = decoded.id;
       } catch (_) {}
+    }
+
+    const reviewsRes = await db.query(
+      `SELECT pr.id, pr.order_id, pr.rating, pr.comment, pr.created_at,
+              u.id AS user_id, u.full_name AS author_name, u.avatar_url AS author_avatar,
+              o.tracking_number,
+              COALESCE((SELECT COUNT(*) FROM product_review_likes prl WHERE prl.review_id = pr.id), 0)::int AS likes_count,
+              CASE WHEN $2::uuid IS NOT NULL THEN EXISTS(
+                SELECT 1 FROM product_review_likes prl WHERE prl.review_id = pr.id AND prl.user_id = $2::uuid
+              ) ELSE false END AS liked_by_me,
+              EXISTS (
+                SELECT 1
+                FROM order_items_detail oid
+                INNER JOIN orders ord ON ord.id = oid.order_id
+                WHERE oid.product_id = pr.product_id AND ord.client_user_id = pr.user_id
+              ) AS verified_purchase
+       FROM product_reviews pr
+       INNER JOIN users u ON u.id = pr.user_id
+       LEFT JOIN orders o ON o.id = pr.order_id
+       WHERE pr.product_id = $1
+       ORDER BY likes_count DESC, pr.created_at DESC`,
+      [id, currentUserId]
+    );
+
+    const ratingBreakdown = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    for (const r of reviewsRes.rows) {
+      const k = Math.min(5, Math.max(1, Number(r.rating) || 5));
+      ratingBreakdown[k] += 1;
+    }
+
+    let hasPurchased = false;
+    let reviewableOrders = [];
+    if (currentUserId) {
+      const ordersRes = await db.query(
+        `SELECT DISTINCT o.id AS order_id, o.tracking_number, o.created_at
+         FROM order_items_detail oid
+         INNER JOIN orders o ON o.id = oid.order_id
+         WHERE oid.product_id = $1 AND o.client_user_id = $2
+         ORDER BY o.created_at DESC`,
+        [id, currentUserId]
+      );
+      hasPurchased = ordersRes.rows.length > 0;
+      const reviewedOrderIds = new Set(
+        reviewsRes.rows
+          .filter((r) => r.user_id === currentUserId && r.order_id)
+          .map((r) => String(r.order_id))
+      );
+      reviewableOrders = ordersRes.rows.filter((o) => !reviewedOrderIds.has(String(o.order_id)));
     }
 
     return res.status(200).json({
       success: true,
       product: prodRes.rows[0],
       reviews: reviewsRes.rows,
-      can_review: canReview,
-      user_review: userReview
+      rating_breakdown: ratingBreakdown,
+      has_purchased: hasPurchased,
+      can_review: reviewableOrders.length > 0,
+      reviewable_orders: reviewableOrders
     });
   } catch (err) {
     console.error('[ProductController.getProductDetailById Error]', err);
@@ -103,11 +125,11 @@ const getProductDetailById = async (req, res) => {
   }
 };
 
-// Publicar o actualizar reseña verificada (solo compradores del producto)
+// Publicar reseña verificada (1 reseña por compra/orden realizada)
 const submitProductReview = async (req, res) => {
   try {
     const { id } = req.params;
-    const { rating, comment } = req.body;
+    const { rating, comment, order_id } = req.body;
     const parsedRating = parseInt(rating, 10);
 
     if (isNaN(parsedRating) || parsedRating < 1 || parsedRating > 5) {
@@ -123,31 +145,49 @@ const submitProductReview = async (req, res) => {
       });
     }
 
-    const boughtRes = await db.query(
-      `SELECT 1
+    const eligibleRes = await db.query(
+      `SELECT DISTINCT o.id AS order_id, o.created_at
        FROM order_items_detail oid
        INNER JOIN orders o ON o.id = oid.order_id
-       WHERE oid.product_id = $1 AND o.client_user_id = $2
+       WHERE oid.product_id = $1
+         AND o.client_user_id = $2
+         AND ($3::uuid IS NULL OR o.id = $3::uuid)
+         AND NOT EXISTS (
+           SELECT 1 FROM product_reviews pr
+           WHERE pr.product_id = $1 AND pr.user_id = $2 AND pr.order_id = o.id
+         )
+       ORDER BY o.created_at ASC
        LIMIT 1`,
-      [id, req.user.id]
+      [id, req.user.id, order_id || null]
     );
 
-    if (boughtRes.rows.length === 0) {
-      return res.status(403).json({
+    if (eligibleRes.rows.length === 0) {
+      const anyBuy = await db.query(
+        `SELECT 1 FROM order_items_detail oid
+         INNER JOIN orders o ON o.id = oid.order_id
+         WHERE oid.product_id = $1 AND o.client_user_id = $2 LIMIT 1`,
+        [id, req.user.id]
+      );
+      if (anyBuy.rows.length === 0) {
+        return res.status(403).json({
+          success: false,
+          message: 'Solo los clientes que hayan comprado este producto pueden dejar una reseña.'
+        });
+      }
+      return res.status(409).json({
         success: false,
-        message: 'Solo los clientes que hayan comprado este producto pueden dejar una reseña.'
+        message: 'Ya calificaste este producto para esta compra. Solo se permite una reseña por compra.'
       });
     }
 
+    const targetOrderId = eligibleRes.rows[0].order_id;
     await db.query(
-      `INSERT INTO product_reviews (product_id, user_id, rating, comment)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (product_id, user_id)
-       DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, created_at = NOW()`,
-      [id, req.user.id, parsedRating, comment.trim()]
+      `INSERT INTO product_reviews (product_id, user_id, order_id, rating, comment)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [id, req.user.id, targetOrderId, parsedRating, comment.trim()]
     );
 
-    return res.status(200).json({
+    return res.status(201).json({
       success: true,
       message: 'Tu reseña ha sido publicada.'
     });
@@ -156,6 +196,75 @@ const submitProductReview = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Error al guardar la reseña.',
+      error: err.message
+    });
+  }
+};
+
+// Dar o quitar Like ("Útil") en una reseña + notificar al autor
+const toggleReviewLike = async (req, res) => {
+  try {
+    const { id, reviewId } = req.params;
+    const revRes = await db.query(
+      `SELECT pr.id, pr.user_id, pr.product_id, p.name AS product_name
+       FROM product_reviews pr
+       INNER JOIN products p ON p.id = pr.product_id
+       WHERE pr.id = $1 AND pr.product_id = $2`,
+      [reviewId, id]
+    );
+    if (revRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Reseña no encontrada.' });
+    }
+    const review = revRes.rows[0];
+
+    const existing = await db.query(
+      'SELECT id FROM product_review_likes WHERE review_id = $1 AND user_id = $2',
+      [reviewId, req.user.id]
+    );
+
+    let liked = false;
+    if (existing.rows.length > 0) {
+      await db.query('DELETE FROM product_review_likes WHERE id = $1', [existing.rows[0].id]);
+    } else {
+      await db.query(
+        'INSERT INTO product_review_likes (review_id, user_id) VALUES ($1, $2)',
+        [reviewId, req.user.id]
+      );
+      liked = true;
+
+      if (String(review.user_id) !== String(req.user.id)) {
+        const notifRes = await db.query(
+          `INSERT INTO system_notifications (user_id, role_target, title, message, type, reference_id)
+           VALUES ($1, NULL, $2, $3, 'INFO', $4)
+           RETURNING *`,
+          [
+            review.user_id,
+            '¡Me gusta en tu comentario!',
+            `${req.user.full_name || 'Un cliente'} dio like a tu opinión sobre "${review.product_name}".`,
+            review.product_id
+          ]
+        );
+        if (req.app.get('io') && notifRes.rows[0]) {
+          req.app.get('io').emit('notification:new', notifRes.rows[0]);
+        }
+      }
+    }
+
+    const countRes = await db.query(
+      'SELECT COUNT(*)::int AS cnt FROM product_review_likes WHERE review_id = $1',
+      [reviewId]
+    );
+
+    return res.status(200).json({
+      success: true,
+      liked,
+      likes_count: countRes.rows[0]?.cnt || 0
+    });
+  } catch (err) {
+    console.error('[ProductController.toggleReviewLike Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al procesar el me gusta.',
       error: err.message
     });
   }
@@ -514,6 +623,7 @@ module.exports = {
   getActiveProducts,
   getProductDetailById,
   submitProductReview,
+  toggleReviewLike,
   getAllProductsAdmin,
   createProduct,
   updateProduct,

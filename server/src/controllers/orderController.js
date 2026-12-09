@@ -184,11 +184,28 @@ const createOrder = async (req, res) => {
         [newOrder.id, initialStatus, req.user ? req.user.id : null, 'Orden creada en el sistema.']
       );
 
+      // Notificar al administrador/vendedor sobre nueva compra
+      const createdNotifs = [];
+      const adminOrderNotif = await client.query(
+        `INSERT INTO system_notifications (role_target, title, message, type, reference_id)
+         VALUES ('ADMIN', $1, $2, 'INFO', $3)
+         RETURNING *`,
+        [
+          `Nueva Compra · ${newOrder.tracking_number}`,
+          `${newOrder.client_name} realizó un pedido por $${Number(newOrder.total_amount || 0).toFixed(2)} USD.`,
+          newOrder.tracking_number
+        ]
+      );
+      if (adminOrderNotif.rows[0]) createdNotifs.push(adminOrderNotif.rows[0]);
+
       await client.query('COMMIT');
 
       // Notificar vía Socket.io si la instancia global está disponible
       if (req.app.get('io')) {
         req.app.get('io').emit('order:created', newOrder);
+        for (const n of createdNotifs) {
+          req.app.get('io').emit('notification:new', n);
+        }
         if (stockChanged) {
           req.app.get('io').emit('catalog:updated', { action: 'stock_deducted', orderId: newOrder.id });
         }
@@ -329,12 +346,93 @@ const updateOrderStatus = async (req, res) => {
         }
       }
 
+      const emittedNotifs = [];
+      if (newStatus !== currentOrder.status) {
+        if (newStatus === 'ASSIGNED' && updatedOrder.client_user_id) {
+          const r = await client.query(
+            `INSERT INTO system_notifications (user_id, role_target, title, message, type, reference_id)
+             VALUES ($1, NULL, $2, $3, 'INFO', $4) RETURNING *`,
+            [
+              updatedOrder.client_user_id,
+              `Repartidor Asignado · ${updatedOrder.tracking_number}`,
+              'Tu pedido ya tiene un operador asignado y pronto saldrá a ruta.',
+              updatedOrder.tracking_number
+            ]
+          );
+          if (r.rows[0]) emittedNotifs.push(r.rows[0]);
+        } else if (newStatus === 'IN_TRANSIT' && updatedOrder.client_user_id) {
+          const r = await client.query(
+            `INSERT INTO system_notifications (user_id, role_target, title, message, type, reference_id)
+             VALUES ($1, NULL, $2, $3, 'INFO', $4) RETURNING *`,
+            [
+              updatedOrder.client_user_id,
+              `Pedido en Camino · ${updatedOrder.tracking_number}`,
+              'Tu repartidor inició el recorrido hacia tu dirección. Puedes seguirlo en tiempo real.',
+              updatedOrder.tracking_number
+            ]
+          );
+          if (r.rows[0]) emittedNotifs.push(r.rows[0]);
+        } else if (newStatus === 'DELIVERED') {
+          const adminNotif = await client.query(
+            `INSERT INTO system_notifications (role_target, title, message, type, reference_id)
+             VALUES ('ADMIN', $1, $2, 'SUCCESS', $3) RETURNING *`,
+            [
+              `Entrega Completada · ${updatedOrder.tracking_number}`,
+              `El pedido de ${updatedOrder.client_name} fue entregado y confirmado con firma digital.`,
+              updatedOrder.tracking_number
+            ]
+          );
+          if (adminNotif.rows[0]) emittedNotifs.push(adminNotif.rows[0]);
+
+          if (updatedOrder.client_user_id) {
+            const clientNotif = await client.query(
+              `INSERT INTO system_notifications (user_id, role_target, title, message, type, reference_id)
+               VALUES ($1, NULL, $2, $3, 'SUCCESS', $4) RETURNING *`,
+              [
+                updatedOrder.client_user_id,
+                `¡Pedido Entregado! · ${updatedOrder.tracking_number}`,
+                'Tu compra fue entregada con éxito. Ya puedes calificar tus productos en Mis Compras.',
+                updatedOrder.tracking_number
+              ]
+            );
+            if (clientNotif.rows[0]) emittedNotifs.push(clientNotif.rows[0]);
+          }
+        } else if (newStatus === 'FAILED') {
+          const failAdmin = await client.query(
+            `INSERT INTO system_notifications (role_target, title, message, type, reference_id)
+             VALUES ('ADMIN', $1, $2, 'WARNING', $3) RETURNING *`,
+            [
+              `Entrega Fallida · ${updatedOrder.tracking_number}`,
+              `Se reportó una incidencia en la entrega de ${updatedOrder.client_name}.`,
+              updatedOrder.tracking_number
+            ]
+          );
+          if (failAdmin.rows[0]) emittedNotifs.push(failAdmin.rows[0]);
+          if (updatedOrder.client_user_id) {
+            const failClient = await client.query(
+              `INSERT INTO system_notifications (user_id, role_target, title, message, type, reference_id)
+               VALUES ($1, NULL, $2, $3, 'WARNING', $4) RETURNING *`,
+              [
+                updatedOrder.client_user_id,
+                `Incidencia en Entrega · ${updatedOrder.tracking_number}`,
+                'No pudimos completar tu entrega. Revisa el detalle en Mis Compras.',
+                updatedOrder.tracking_number
+              ]
+            );
+            if (failClient.rows[0]) emittedNotifs.push(failClient.rows[0]);
+          }
+        }
+      }
+
       await client.query('COMMIT');
 
       // Notificar vía Socket.io
       if (req.app.get('io')) {
         req.app.get('io').emit('order:updated', updatedOrder);
         req.app.get('io').to(`tracking_${updatedOrder.tracking_number}`).emit('tracking:order_update', updatedOrder);
+        for (const n of emittedNotifs) {
+          req.app.get('io').emit('notification:new', n);
+        }
         if (driverStatusSync) {
           req.app.get('io').emit('driver:status_updated', {
             driver_id: driverStatusSync.id,
