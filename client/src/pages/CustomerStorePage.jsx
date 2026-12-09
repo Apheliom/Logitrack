@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { CartDrawerModal } from '../components/Store/CartDrawerModal';
+import { PageHero } from '../components/UI/PageHero';
 import {
   ShoppingBag,
   Plus,
@@ -442,25 +443,13 @@ export const CustomerStorePage = () => {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Hero Banner Naranja Express */}
-      <div className="relative overflow-hidden bg-slate-950 text-white border border-slate-800 rounded-3xl p-6 sm:p-9 shadow-elevated flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div
-          className="absolute inset-0 opacity-30 pointer-events-none"
-          style={{
-            backgroundImage: 'radial-gradient(circle at 85% 20%, rgba(249,115,22,0.55), transparent 52%), radial-gradient(circle at 12% 85%, rgba(234,88,12,0.35), transparent 45%)'
-          }}
-        />
-        <div className="relative z-10 max-w-2xl space-y-2.5">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-500/20 border border-orange-400/30 text-orange-200 text-xs font-bold">
-            <Sparkles className="w-3.5 h-3.5 text-orange-400" />
-            <span>Tienda Express · Despacho GPS en Tiempo Real</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            Catálogo Oficial LogiTrack
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-300">
-            Stock en vivo descontado al instante, reseñas verificadas de compradores y entrega protegida con firma digital.
-          </p>
-          <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-slate-300">
+      <PageHero
+        icon={Sparkles}
+        eyebrow="Tienda Express"
+        title="Catálogo Oficial LogiTrack"
+        subtitle="Stock en vivo descontado al instante, reseñas verificadas de compradores y entrega protegida con firma digital."
+        meta={
+          <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
             <span className="inline-flex items-center gap-1.5">
               <Truck className="w-3.5 h-3.5 text-orange-400" />
               <span>Rastreo GPS minuto a minuto</span>
@@ -470,33 +459,34 @@ export const CustomerStorePage = () => {
               <span>Carrito sincronizado con tu cuenta</span>
             </span>
           </div>
-        </div>
-
-        <div className="relative z-10 flex flex-wrap items-center gap-2.5 self-start md:self-auto">
-          {!user && (
-            <Link
-              to="/login?redirect=/store"
-              className="flex items-center gap-2 px-4 py-3 bg-white/10 hover:bg-white/20 border border-white/15 text-white rounded-2xl font-bold text-xs sm:text-sm transition"
-            >
-              <LogIn className="w-4 h-4 text-orange-400" />
-              <span>Iniciar Sesión</span>
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={() => setCartOpen(true)}
-            className="flex items-center gap-2.5 px-5 py-3 bg-orange-600 hover:bg-orange-500 text-white rounded-2xl font-bold text-xs sm:text-sm shadow-sm transition"
-          >
-            <ShoppingBag className="w-4 h-4" />
-            <span>Mi Carrito ({totalItems})</span>
-            {totalPrice > 0 && (
-              <span className="bg-slate-950/35 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">
-                ${totalPrice.toFixed(2)}
-              </span>
+        }
+        actions={
+          <>
+            {!user && (
+              <Link
+                to="/login?redirect=/store"
+                className="flex items-center gap-2 px-4 py-3 bg-white/10 hover:bg-white/20 border border-white/15 text-white rounded-2xl font-bold text-xs sm:text-sm transition"
+              >
+                <LogIn className="w-4 h-4 text-orange-400" />
+                <span>Iniciar Sesión</span>
+              </Link>
             )}
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="flex items-center gap-2.5 px-5 py-3 bg-orange-600 hover:bg-orange-500 text-white rounded-2xl font-bold text-xs sm:text-sm shadow-sm transition"
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>Mi Carrito ({totalItems})</span>
+              {totalPrice > 0 && (
+                <span className="bg-slate-950/35 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">
+                  ${totalPrice.toFixed(2)}
+                </span>
+              )}
+            </button>
+          </>
+        }
+      />
 
       {/* Barra de Búsqueda, Categorías y Ordenamiento */}
       <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-card space-y-3">

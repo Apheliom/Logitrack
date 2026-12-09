@@ -5,6 +5,7 @@ import { useSocket } from '../context/SocketContext';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { LogiTrackLogo } from '../components/Brand/LogiTrackLogo';
+import { PageHero } from '../components/UI/PageHero';
 import { WAREHOUSE, useUnifiedRoute, UnifiedRouteLayer } from '../utils/routeUtils';
 import {
   Package,
@@ -310,23 +311,20 @@ export const PublicTrackingPage = () => {
   const currentStepIdx = order ? getStepIndex(order.status) : 0;
 
   return (
-    <div className="min-h-screen bg-slate-50/60 py-8 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#FFFBF7] py-6 sm:py-8 px-4 sm:px-6">
       <div className="max-w-4xl mx-auto space-y-6">
 
         {/* Top Header Card */}
-        <div className="bg-white border border-slate-200/80 p-6 sm:p-8 rounded-3xl shadow-xs text-center space-y-4">
-          <div className="inline-flex justify-center mb-1">
-            <LogiTrackLogo size="lg" variant="full" />
-          </div>
+        <PageHero
+          icon={MapPin}
+          eyebrow="Rastreo"
+          title="Rastreo de Envíos en Tiempo Real"
+          subtitle="Ingresa tu número de guía para monitorear el progreso de entrega y la posición exacta de tu vehículo."
+          actions={<LogiTrackLogo size="md" variant="full" dark={true} />}
+        />
 
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Rastreo de Envíos en Tiempo Real
-          </h1>
-          <p className="text-sm text-slate-500 max-w-lg mx-auto">
-            Ingresa tu número de guía para monitorear el progreso de entrega y la posición exacta de tu vehículo.
-          </p>
-
-          <form onSubmit={handleSearchSubmit} className="max-w-md mx-auto flex gap-2 pt-2">
+        <div className="bg-white border border-slate-200/90 p-4 sm:p-5 rounded-3xl shadow-card">
+          <form onSubmit={handleSearchSubmit} className="max-w-lg mx-auto flex gap-2">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
               <input

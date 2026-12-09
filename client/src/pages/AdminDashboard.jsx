@@ -6,6 +6,7 @@ import { LiveFleetMap } from '../components/Map/LiveFleetMap';
 import { CreateOrderModal } from '../components/Orders/CreateOrderModal';
 import { Badge } from '../components/UI/Badge';
 import { MetricCard } from '../components/UI/MetricCard';
+import { PageHero } from '../components/UI/PageHero';
 import {
   Package, Truck, CheckCircle2, Clock, Play, Square,
   Plus, RefreshCw, ArrowUpRight, ArrowRight, Search, Filter, ShoppingBag,
@@ -292,26 +293,34 @@ export const AdminDashboard = () => {
       ))}
 
       {/* Page header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-        <div>
-          <span className="text-[11px] font-bold text-orange-600 uppercase tracking-wider block">Naranja Express · Despacho</span>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Centro de Despacho</h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">Monitoreo en tiempo real · Optimización 2-opt</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-2xs">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>GPS de Flota en Vivo</span>
-          </div>
-          <button onClick={() => setModalOpen(true)} className="flex items-center gap-1.5 px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition">
-            <Plus className="w-4 h-4" strokeWidth={2.2} />
-            Nueva entrega
-          </button>
-          <button onClick={loadAll} className={`p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition ${loading ? 'animate-spin' : ''}`} title="Recargar">
-            <RefreshCw className="w-4 h-4" strokeWidth={1.75} />
-          </button>
-        </div>
-      </div>
+      <PageHero
+        icon={Package}
+        eyebrow="Despacho"
+        title="Centro de Despacho"
+        subtitle="Monitoreo de flota en vivo, asignación de entregas y optimización de rutas 2-opt."
+        actions={
+          <>
+            <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>GPS Activo</span>
+            </div>
+            <button
+              onClick={() => setModalOpen(true)}
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.2} />
+              <span>Nueva entrega</span>
+            </button>
+            <button
+              onClick={loadAll}
+              className="p-2.5 rounded-xl border border-white/15 bg-white/10 hover:bg-white/20 text-slate-200 transition"
+              title="Recargar"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+            </button>
+          </>
+        }
+      />
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

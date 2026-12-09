@@ -25,6 +25,7 @@ import {
   DollarSign
 } from 'lucide-react';
 import { MetricCard } from '../components/UI/MetricCard';
+import { PageHero } from '../components/UI/PageHero';
 
 const CATEGORY_SUGGESTIONS = [
   'Tecnología',
@@ -299,28 +300,13 @@ export const AdminProductsPage = () => {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Cabecera Sofisticada */}
-      <div className="bg-slate-950 text-white rounded-3xl p-6 sm:p-8 shadow-elevated border border-slate-800 relative overflow-hidden">
-        <div
-          className="absolute inset-0 opacity-25 pointer-events-none"
-          style={{
-            backgroundImage: 'radial-gradient(circle at 85% 20%, rgba(249,115,22,0.55), transparent 50%)'
-          }}
-        />
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-500/20 border border-orange-400/30 text-orange-200 text-xs font-bold">
-              <Boxes className="w-3.5 h-3.5" />
-              <span>Control Central de Almacén · Descuento Automático en Tiempo Real</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              Inventario Maestro LogiTrack
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
-              Gestiona SKUs, umbrales de reposición, costos y existencias sincronizadas automáticamente con cada compra en Tienda Express.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
+      <PageHero
+        icon={Boxes}
+        eyebrow="Almacén"
+        title="Inventario Maestro LogiTrack"
+        subtitle="Gestiona SKUs, umbrales de reposición, costos y existencias sincronizadas automáticamente con cada compra en Tienda Express."
+        actions={
+          <>
             <Link
               to="/admin/audit"
               className="px-4 py-2.5 bg-white/10 hover:bg-white/20 border border-white/15 rounded-xl text-xs font-semibold text-white transition flex items-center gap-2"
@@ -342,9 +328,9 @@ export const AdminProductsPage = () => {
               <Plus className="w-4 h-4" />
               <span>Nuevo Ítem / SKU</span>
             </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* KPIs Ejecutivos de Inventario */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

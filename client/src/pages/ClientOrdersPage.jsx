@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { PageHero } from '../components/UI/PageHero';
 import {
   Package,
   Truck,
@@ -158,36 +159,30 @@ export const ClientOrdersPage = () => {
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
 
       {/* Header */}
-      <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold text-orange-600 uppercase tracking-wider block">
-            Portal de Compras
-          </span>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">
-            Mis Pedidos y Envíos
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Monitorea el progreso de tus órdenes, valida las entregas y califica a tus repartidores.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={loadOrders}
-            className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition shadow-2xs"
-            title="Actualizar listado"
-          >
-            <RotateCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-          <Link
-            to="/store"
-            className="flex items-center gap-2 px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold shadow-xs transition"
-          >
-            <ShoppingBag className="w-4 h-4" />
-            <span>Ir a la Tienda</span>
-          </Link>
-        </div>
-      </div>
+      <PageHero
+        icon={Package}
+        eyebrow="Mis Compras"
+        title="Mis Pedidos y Envíos"
+        subtitle="Monitorea el progreso de tus órdenes, valida las entregas y califica a tus repartidores."
+        actions={
+          <>
+            <button
+              onClick={loadOrders}
+              className="p-2.5 rounded-xl border border-white/15 bg-white/10 hover:bg-white/20 text-slate-200 transition"
+              title="Actualizar listado"
+            >
+              <RotateCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <Link
+              to="/store"
+              className="flex items-center gap-2 px-4 py-2.5 bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition"
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>Ir a la Tienda</span>
+            </Link>
+          </>
+        }
+      />
 
       {/* Orders List */}
       <div className="space-y-5">

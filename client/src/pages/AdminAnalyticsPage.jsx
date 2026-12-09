@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
 import { MetricCard } from '../components/UI/MetricCard';
+import { PageHero } from '../components/UI/PageHero';
 import { Badge } from '../components/UI/Badge';
 import {
   BarChart3,
@@ -56,27 +57,21 @@ export const AdminAnalyticsPage = () => {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
 
       {/* Header */}
-      <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold text-orange-600 uppercase tracking-wider block">
-            Módulo de Inteligencia Operativa
-          </span>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">
-            Estadísticas Globales y Bitácora del Sistema
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Métricas de ventas, rendimiento de flota y registro forense inmutable de auditoría.
-          </p>
-        </div>
-
-        <button
-          onClick={loadAnalytics}
-          className="flex items-center gap-2 px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-2xl text-xs font-bold transition shadow-xs self-start sm:self-auto"
-        >
-          <RotateCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Actualizar Métricas</span>
-        </button>
-      </div>
+      <PageHero
+        icon={BarChart3}
+        eyebrow="Analítica"
+        title="Estadísticas Globales"
+        subtitle="Métricas de ingresos, tiempos de entrega y desempeño operativo de la flota."
+        actions={
+          <button
+            onClick={loadAnalytics}
+            className="flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white border border-white/15 rounded-xl text-xs font-bold transition"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Actualizar Métricas</span>
+          </button>
+        }
+      />
 
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

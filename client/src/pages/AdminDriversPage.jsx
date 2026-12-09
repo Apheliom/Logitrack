@@ -9,6 +9,7 @@ import {
   FileText, Camera
 } from 'lucide-react';
 import { MetricCard } from '../components/UI/MetricCard';
+import { PageHero } from '../components/UI/PageHero';
 import { Badge } from '../components/UI/Badge';
 
 export const AdminDriversPage = () => {
@@ -155,27 +156,21 @@ export const AdminDriversPage = () => {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
 
       {/* Header */}
-      <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold text-orange-600 uppercase tracking-wider block">
-            Módulo de Supervisión de Flota
-          </span>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">
-            Gestión y Rendimiento de Conductores
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Control de perfiles vehiculares, asignación operativa y auditoría de reseñas de clientes.
-          </p>
-        </div>
-
-        <button
-          onClick={loadData}
-          className="flex items-center gap-2 px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-2xl text-xs font-bold transition shadow-xs self-start sm:self-auto"
-        >
-          <RotateCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Actualizar Flota</span>
-        </button>
-      </div>
+      <PageHero
+        icon={Truck}
+        eyebrow="Flota"
+        title="Gestión de Conductores"
+        subtitle="Supervisión de perfiles vehiculares, validación biométrica KYC y rendimiento operativo."
+        actions={
+          <button
+            onClick={loadData}
+            className="flex items-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white border border-white/15 rounded-xl text-xs font-bold transition"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Actualizar Flota</span>
+          </button>
+        }
+      />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

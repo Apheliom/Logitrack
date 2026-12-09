@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../api/client';
 import { MetricCard } from '../components/UI/MetricCard';
+import { PageHero } from '../components/UI/PageHero';
 import {
   History,
   Search,
@@ -124,28 +125,13 @@ export const AdminAuditPage = () => {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Cabecera */}
-      <div className="bg-slate-950 text-white rounded-3xl p-6 sm:p-8 shadow-elevated border border-slate-800 relative overflow-hidden">
-        <div
-          className="absolute inset-0 opacity-25 pointer-events-none"
-          style={{
-            backgroundImage: 'radial-gradient(circle at 85% 20%, rgba(249,115,22,0.55), transparent 50%)'
-          }}
-        />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-500/20 border border-orange-400/30 text-orange-200 text-xs font-bold">
-              <History className="w-3.5 h-3.5" />
-              <span>Auditoría Forense Unificada · Trazabilidad Completa</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              Bitácora General de Movimientos
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
-              Supervisa entradas y salidas de inventario, cambios de estado de órdenes, acciones de conductores y alertas de seguridad con filtrado multidimensional.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
+      <PageHero
+        icon={History}
+        eyebrow="Bitácora"
+        title="Bitácora General de Movimientos"
+        subtitle="Supervisa entradas y salidas de inventario, cambios de estado de órdenes, acciones de conductores y alertas de seguridad con filtrado multidimensional."
+        actions={
+          <>
             <button
               type="button"
               onClick={fetchLogs}
@@ -163,9 +149,9 @@ export const AdminAuditPage = () => {
               <Download className="w-4 h-4" />
               <span>Exportar CSV</span>
             </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

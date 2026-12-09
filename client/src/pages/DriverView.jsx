@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { SignaturePadModal } from '../components/Orders/SignaturePadModal';
 import { KYCCaptureModal } from '../components/KYC/KYCCaptureModal';
+import { PageHero } from '../components/UI/PageHero';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import {
@@ -1111,41 +1112,39 @@ export const DriverView = () => {
       )}
 
       {/* Driver Header Profile Card */}
-      <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-200 text-orange-600 flex items-center justify-center font-bold text-lg shadow-xs">
-              <Navigation className="w-6 h-6" strokeWidth={2} />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold text-slate-900">{user?.full_name || 'Conductor'}</h1>
-                <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-md bg-orange-50 text-orange-700 border border-orange-200">
-                  {user?.vehicle_type || 'Vehículo'}
-                </span>
-                {user?.kyc_status === 'VERIFIED' ? (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                    <span>KYC Verificado</span>
-                  </span>
-                ) : user?.kyc_status === 'PENDING' ? (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-                    KYC en Revisión Pericial
-                  </span>
-                ) : null}
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">Terminal móvil de ruta y despacho</p>
-            </div>
+      <PageHero
+        icon={Navigation}
+        eyebrow="Operador"
+        title={user?.full_name || 'Conductor'}
+        subtitle="Terminal móvil de ruta, entregas en vivo y evidencias digitales."
+        meta={
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] uppercase font-bold px-2.5 py-0.5 rounded-full bg-white/10 text-orange-200 border border-white/15">
+              {user?.vehicle_type || 'Vehículo'}
+            </span>
+            {user?.kyc_status === 'VERIFIED' ? (
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/25 inline-flex items-center gap-1">
+                <ShieldCheck className="w-3 h-3" />
+                <span>KYC Verificado</span>
+              </span>
+            ) : user?.kyc_status === 'PENDING' ? (
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/25">
+                KYC en Revisión
+              </span>
+            ) : null}
           </div>
-
-          <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-xs">
-            <Radio className="w-4 h-4 text-emerald-600 animate-pulse" />
-            <span>GPS Permanente Activo</span>
+        }
+        actions={
+          <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">
+            <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
+            <span>GPS Activo</span>
           </div>
-        </div>
+        }
+      />
 
+      <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-card space-y-4">
         {/* Selector de Estado Operativo del Conductor */}
-        <div className="pt-2 border-t border-slate-100">
+        <div>
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
               Mi Estado de Turno
