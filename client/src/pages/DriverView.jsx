@@ -185,6 +185,7 @@ export const DriverView = () => {
   const [detourBanner, setDetourBanner] = useState(null); // { status: 'recalculating' | 'recalculated', distanceOffMeters, durationSec, distanceMeters }
   const [returnRoutePath, setReturnRoutePath] = useState([]);
   const [loadingReturnRoute, setLoadingReturnRoute] = useState(false);
+  const [returnSimRunning, setReturnSimRunning] = useState(false);
   const [movingAwayAlert, setMovingAwayAlert] = useState(null);
   const bestWarehouseDistRef = useRef(null);
   const recalcInFlightRef = useRef(false);
@@ -894,6 +895,87 @@ export const DriverView = () => {
         });
     }
   }, [disputeWarning?.order_id, activeCoords.lat, activeCoords.lng, returnRoutePath.length]);
+
+  const distToWarehouseMeters = calculateDistanceMeters(activeCoords, WAREHOUSE);
+  const isNearWarehouse = distToWarehouseMeters <= 120;
+
+  const runReturnSimulation = async (mode = 'ARRIVE') => {
+    if (!disputeWarning || returnSimRunning) return;
+    const runId = ++simRunIdRef.current;
+    simModeRef.current = true;
+    setReturnSimRunning(true);
+    setDetourBanner(null);
+
+    const el = document.getElementById('driver-map-section');
+    if (el) el.scrollIntoView({ behavior: 'smooth' });
+
+    try {
+      let origin = { lat: activeCoords.lat, lng: activeCoords.lng };
+      if (mode === 'ARRIVE' && calculateDistanceMeters(origin, WAREHOUSE) <= 150) {
+        origin = { lat: 10.0365, lng: -69.2575 };
+      }
+
+      // Asegurar ruta de retorno de referencia hacia el Almacén Central
+      let refReturnPts = returnRoutePath;
+      if (refReturnPts.length < 2 || mode === 'ARRIVE') {
+        const fastRef = await fetchFastestStreetRoute(origin, WAREHOUSE);
+        refReturnPts = fastRef?.points?.length >= 2
+          ? fastRef.points
+          : await fetchStreetRoutePoints([origin, WAREHOUSE]);
+        if (refReturnPts.length >= 2) {
+          setReturnRoutePath(refReturnPts);
+          bestWarehouseDistRef.current = calculateDistanceMeters(origin, WAREHOUSE);
+        }
+      }
+
+      let drivePoints = refReturnPts;
+      if (mode === 'FLEE') {
+        // Calcular objetivo en dirección contraria al Almacén Central (~1.2 km)
+        const dLat = origin.lat - WAREHOUSE.lat;
+        const dLng = origin.lng - WAREHOUSE.lng;
+        const mag = Math.hypot(dLat, dLng);
+        const fleeTarget = mag > 0.001
+          ? { lat: origin.lat + (dLat / mag) * 0.011, lng: origin.lng + (dLng / mag) * 0.011 }
+          : { lat: 10.0415, lng: -69.2525 };
+
+        const fastFlee = await fetchFastestStreetRoute(origin, fleeTarget);
+        const rawFlee = fastFlee?.points?.length >= 2
+          ? fastFlee.points
+          : await fetchStreetRoutePoints([origin, fleeTarget]);
+        drivePoints = rawFlee.length >= 2 ? rawFlee : [origin, fleeTarget];
+      }
+
+      const denseSteps = densifyPathByMeters(drivePoints, 45);
+      for (let i = 0; i < denseSteps.length; i++) {
+        if (simRunIdRef.current !== runId) return;
+        const pt = denseSteps[i];
+        setSimPosition(pt);
+        setCurrentCoords(pt);
+
+        if (socket && isConnected && driverId) {
+          socket.emit('driver:send_gps', {
+            driver_id: driverId,
+            lat: pt.lat,
+            lng: pt.lng,
+            timestamp: new Date().toISOString()
+          });
+        }
+        if (driverId) {
+          api.post(`/drivers/${driverId}/location`, { lat: pt.lat, lng: pt.lng }).catch(() => {});
+        }
+
+        await new Promise((r) => setTimeout(r, 200));
+      }
+
+      if (mode === 'ARRIVE' && simRunIdRef.current === runId) {
+        setDisputeWarning((prev) => (prev ? { ...prev, driver_return_ack: true, driver_arrived_warehouse_at: true } : prev));
+      }
+    } finally {
+      if (simRunIdRef.current === runId) {
+        setReturnSimRunning(false);
+      }
+    }
+  };
   const livePendingWaypoints = assignedOrders
     .filter(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED')
     .map(o => ({ lat: Number(o.dest_lat), lng: Number(o.dest_lng) }));
@@ -1143,21 +1225,34 @@ export const DriverView = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
             <button
               type="button"
+              disabled={!isNearWarehouse && !disputeWarning.driver_arrived_warehouse_at}
               onClick={async () => {
                 try {
-                  const res = await api.post(`/orders/${disputeWarning.order_id}/dispute/arrived-warehouse`, {});
+                  const res = await api.post(`/orders/${disputeWarning.order_id}/dispute/arrived-warehouse`, {
+                    lat: activeCoords.lat,
+                    lng: activeCoords.lng
+                  });
                   if (res.success) {
                     setDisputeWarning((prev) => (prev ? { ...prev, driver_return_ack: true, driver_arrived_warehouse_at: true } : prev));
                   }
-                } catch (_) {}
+                } catch (err) {
+                  alert(err.message || 'Debes estar a <= 120m del Almacén Central.');
+                }
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition shadow-xs"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-600 text-white text-xs font-bold rounded-xl transition shadow-xs"
+              title={!isNearWarehouse ? `Debes acercarte a <= 120m del Almacén (estás a ${Math.round(distToWarehouseMeters)}m)` : 'Confirmar llegada al Almacén Central'}
             >
               <Warehouse className="w-4 h-4" />
-              <span>{disputeWarning.driver_arrived_warehouse_at ? 'Llegada al Almacén Reportada' : 'Ya llegué al Almacén Central'}</span>
+              <span>
+                {disputeWarning.driver_arrived_warehouse_at
+                  ? 'Llegada al Almacén Reportada'
+                  : isNearWarehouse
+                    ? 'Ya llegué al Almacén Central'
+                    : `A ${Math.round(distToWarehouseMeters)}m del Almacén (≤120m)`}
+              </span>
             </button>
 
             <button
@@ -1168,6 +1263,26 @@ export const DriverView = () => {
             >
               <Navigation className="w-4 h-4 text-emerald-400" />
               <span>{loadingReturnRoute ? 'Calculando Ruta...' : 'Ver Ruta Interna de Retorno al Almacén'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={returnSimRunning}
+              onClick={() => runReturnSimulation('ARRIVE')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition shadow-xs"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>{returnSimRunning ? 'Simulando...' : 'Simular Llegada al Almacén'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={returnSimRunning}
+              onClick={() => runReturnSimulation('FLEE')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition shadow-xs"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>Simular Huida / Desvío</span>
             </button>
 
             {!disputeWarning.driver_return_ack && (

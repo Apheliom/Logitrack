@@ -1365,10 +1365,57 @@ const getUnifiedAuditLogs = async (req, res) => {
   }
 };
 
-// Marcar manualmente que el conductor llegó al almacén
+const WAREHOUSE_COORDS = { lat: 10.0305, lng: -69.2635 };
+
+const calcHaversineMeters = (lat1, lon1, lat2, lon2) => {
+  const R = 6371000;
+  const toRad = (d) => (Number(d) * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+// Marcar manualmente que el conductor llegó al almacén (validando cercanía <= 120m)
 const markDriverArrivedWarehouse = async (req, res) => {
   try {
     const { id } = req.params;
+    const { lat, lng } = req.body || {};
+
+    if (req.user?.role === 'DRIVER') {
+      let driverLat = lat !== undefined ? Number(lat) : null;
+      let driverLng = lng !== undefined ? Number(lng) : null;
+
+      if (driverLat === null || driverLng === null || isNaN(driverLat) || isNaN(driverLng)) {
+        const drvRes = await db.query(
+          'SELECT current_lat, current_lng FROM drivers WHERE user_id = $1 LIMIT 1',
+          [req.user.id]
+        );
+        if (drvRes.rows.length > 0 && drvRes.rows[0].current_lat != null && drvRes.rows[0].current_lng != null) {
+          driverLat = Number(drvRes.rows[0].current_lat);
+          driverLng = Number(drvRes.rows[0].current_lng);
+        }
+      }
+
+      if (driverLat === null || driverLng === null || isNaN(driverLat) || isNaN(driverLng)) {
+        return res.status(403).json({
+          success: false,
+          message: 'No se detectan coordenadas GPS válidas. Acércate al Almacén Central (<= 120m) para reportar tu llegada.'
+        });
+      }
+
+      const distMeters = calcHaversineMeters(driverLat, driverLng, WAREHOUSE_COORDS.lat, WAREHOUSE_COORDS.lng);
+      if (distMeters > 120) {
+        return res.status(403).json({
+          success: false,
+          distance_meters: Math.round(distMeters),
+          message: `Aún no estás cerca del Almacén Central (estás a ${Math.round(distMeters)}m). Debes estar a <= 120m para confirmar llegada.`
+        });
+      }
+    }
+
     const upd = await db.query(
       `UPDATE orders
        SET driver_arrived_warehouse_at = COALESCE(driver_arrived_warehouse_at, NOW()),
