@@ -242,6 +242,28 @@ const ensureColumns = async () => {
         ('prod-06', 'Termo Térmico de Acero Inoxidable 1L', 'Accesorios', 24.00, 'Aislamiento al vacío que conserva bebidas frías 24h y calientes 12h sin condensación.', 'https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=500&q=80', 50, true)
       ON CONFLICT (id) DO NOTHING;
 
+      -- Semilla idempotente de Chofer 2 (driver2@logitrack.com) si no existe
+      INSERT INTO users (id, email, password_hash, full_name, role, phone, is_active, kyc_status, kyc_verified_at)
+      VALUES (
+        '22222222-2222-2222-2222-222222222222',
+        'driver2@logitrack.com',
+        '$2a$10$UUWM1YtjlFrdaGtbWLEH6.Unls3TePupkui3PX4KGLmgIRWTnSvci',
+        'Carlos Méndez (Chofer 2)',
+        'DRIVER',
+        '+58 412 555 0202',
+        true,
+        'VERIFIED',
+        NOW()
+      )
+      ON CONFLICT (email) DO NOTHING;
+
+      INSERT INTO drivers (id, user_id, vehicle_type, license_plate, is_available, status, kyc_status, kyc_verified_at)
+      SELECT 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', u.id, 'VAN', 'LOG-202', true, 'IDLE', 'VERIFIED', NOW()
+      FROM users u
+      WHERE u.email = 'driver2@logitrack.com'
+        AND NOT EXISTS (SELECT 1 FROM drivers d WHERE d.user_id = u.id)
+      ON CONFLICT (id) DO NOTHING;
+
       -- Certificar KYC de cuentas demo sembradas en drivers para pruebas inmediatas
       UPDATE drivers
       SET kyc_status = 'VERIFIED',

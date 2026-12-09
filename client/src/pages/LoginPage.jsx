@@ -169,7 +169,7 @@ export const LoginPage = () => {
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={() => handleQuickLogin('admin@logitrack.com', 'Password123!')}
@@ -191,9 +191,22 @@ export const LoginPage = () => {
               >
                 <div className="flex items-center gap-1.5 mb-0.5">
                   <Navigation className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span className="text-xs font-bold text-emerald-900 truncate">Chofer</span>
+                  <span className="text-xs font-bold text-emerald-900 truncate">Chofer 1</span>
                 </div>
                 <span className="text-[10px] text-emerald-700 block leading-tight">Ruta GPS</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleQuickLogin('driver2@logitrack.com', 'Password123!')}
+                disabled={loading}
+                className="p-2.5 sm:p-3 bg-amber-50/80 border border-amber-200 hover:bg-amber-100/80 rounded-2xl text-left transition disabled:opacity-50"
+              >
+                <div className="flex items-center gap-1.5 mb-0.5">
+                  <Navigation className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span className="text-xs font-bold text-amber-900 truncate">Chofer 2</span>
+                </div>
+                <span className="text-[10px] text-amber-700 block leading-tight">Reenvíos</span>
               </button>
 
               <button
