@@ -5,6 +5,8 @@ const activeDriverRoutes = new Map();
 // Registro de sockets activos por driver_id para detectar desconexión real
 const onlineDriverSockets = new Map();
 
+const WAREHOUSE = { lat: 10.0305, lng: -69.2635 };
+
 const haversineMeters = (lat1, lon1, lat2, lon2) => {
   const R = 6371000;
   const toRad = (d) => (Number(d) * Math.PI) / 180;
@@ -122,20 +124,23 @@ module.exports = (io) => {
             [data.driver_id, data.lat, data.lng]
           );
 
-          // Propagar coordenadas en tiempo real a las salas de tracking de los clientes y evaluar cercanía <= 100m
+          // Propagar coordenadas en tiempo real a las salas de tracking de los clientes y evaluar cercanía <= 100m / llegada a almacén
           const activeOrdersRes = await db.query(
-            `SELECT id, tracking_number, client_user_id, dest_lat, dest_lng, status, near_notified_at
+            `SELECT id, tracking_number, client_user_id, dest_lat, dest_lng, status, near_notified_at,
+                    is_disputed, driver_arrived_warehouse_at, dispute_status
              FROM orders
-             WHERE assigned_driver_id = $1 AND status IN ('ASSIGNED', 'IN_TRANSIT')`,
+             WHERE assigned_driver_id = $1 AND (status IN ('ASSIGNED', 'IN_TRANSIT') OR is_disputed = true)`,
             [data.driver_id]
           );
           for (const row of activeOrdersRes.rows) {
-            io.to(`tracking_${row.tracking_number}`).emit('tracking:driver_coords', {
-              driver_id: data.driver_id,
-              lat: Number(data.lat),
-              lng: Number(data.lng),
-              timestamp: new Date().toISOString()
-            });
+            if (row.status === 'ASSIGNED' || row.status === 'IN_TRANSIT') {
+              io.to(`tracking_${row.tracking_number}`).emit('tracking:driver_coords', {
+                driver_id: data.driver_id,
+                lat: Number(data.lat),
+                lng: Number(data.lng),
+                timestamp: new Date().toISOString()
+              });
+            }
 
             if (
               row.status === 'IN_TRANSIT' &&
@@ -165,6 +170,49 @@ module.exports = (io) => {
                   if (notifRes.rows[0]) {
                     io.emit('notification:new', notifRes.rows[0]);
                   }
+                }
+              }
+            }
+
+            // Detección automática de llegada al Almacén Central (<= 120m) cuando tiene entrega disputada
+            if (row.is_disputed && !row.driver_arrived_warehouse_at) {
+              const distWh = haversineMeters(data.lat, data.lng, WAREHOUSE.lat, WAREHOUSE.lng);
+              if (distWh <= 120) {
+                const whLock = await db.query(
+                  `UPDATE orders
+                   SET driver_arrived_warehouse_at = NOW(),
+                       dispute_status = 'DRIVER_AT_WAREHOUSE',
+                       driver_return_ack = true,
+                       driver_return_ack_at = COALESCE(driver_return_ack_at, NOW()),
+                       updated_at = NOW()
+                   WHERE id = $1 AND driver_arrived_warehouse_at IS NULL
+                   RETURNING id`,
+                  [row.id]
+                );
+                if (whLock.rows.length > 0) {
+                  await db.query(
+                    `INSERT INTO order_status_logs (order_id, previous_status, new_status, notes)
+                     VALUES ($1, 'DISPUTED', 'DRIVER_AT_WAREHOUSE', $2)`,
+                    [row.id, `El conductor llegó al Almacén Central (${Math.round(distWh)}m del depósito).`]
+                  );
+                  const whNotif = await db.query(
+                    `INSERT INTO system_notifications (role_target, title, message, type, reference_id)
+                     VALUES ('ADMIN', $1, $2, 'WARNING', $3)
+                     RETURNING *`,
+                    [
+                      `Conductor en Almacén · ${row.tracking_number}`,
+                      `El repartidor de la guía disputada ${row.tracking_number} llegó al Almacén Central. Ya puedes revisar el caso y resolver la entrega.`,
+                      row.tracking_number
+                    ]
+                  );
+                  if (whNotif.rows[0]) {
+                    io.emit('notification:new', whNotif.rows[0]);
+                  }
+                  io.emit('dispute:driver_at_warehouse', {
+                    order_id: row.id,
+                    tracking_number: row.tracking_number,
+                    arrived_at: new Date().toISOString()
+                  });
                 }
               }
             }

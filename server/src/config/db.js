@@ -54,6 +54,12 @@ const ensureColumns = async () => {
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS driver_return_ack BOOLEAN DEFAULT false;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS driver_return_ack_at TIMESTAMPTZ;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS near_notified_at TIMESTAMPTZ;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispute_status VARCHAR(40) DEFAULT 'NONE';
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS driver_arrived_warehouse_at TIMESTAMPTZ;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispute_proof_image TEXT;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispute_resolution_notes TEXT;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS client_choice VARCHAR(20);
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispute_resolved_at TIMESTAMPTZ;
 
       -- Columnas KYC (Conozca a su Cliente / Conductor) para Cédula y Reconocimiento Facial
       ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(20) DEFAULT 'UNVERIFIED';

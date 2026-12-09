@@ -8,8 +8,52 @@ const generateTrackingNumber = () => {
   return `${prefix}-${year}-${randomPart}`;
 };
 
+// Auto-reembolso de disputas que superen 24h sin retorno del conductor al almacén
+const autoExpireOverdueDisputes = async (io) => {
+  try {
+    const expiredRes = await db.query(
+      `UPDATE orders
+       SET is_disputed = false,
+           dispute_status = 'EXPIRED_REFUND',
+           client_choice = 'REFUND',
+           dispute_resolved_at = NOW(),
+           dispute_resolution_notes = 'Reembolso automático aplicado por superar 24h sin retorno del conductor al almacén.',
+           updated_at = NOW()
+       WHERE is_disputed = true
+         AND driver_arrived_warehouse_at IS NULL
+         AND disputed_at IS NOT NULL
+         AND disputed_at < NOW() - INTERVAL '24 hours'
+       RETURNING id, tracking_number, client_user_id, client_name`
+    );
+
+    for (const ord of expiredRes.rows) {
+      await db.query(
+        `INSERT INTO order_status_logs (order_id, previous_status, new_status, notes)
+         VALUES ($1, 'DISPUTED', 'EXPIRED_REFUND', $2)`,
+        [ord.id, 'Plazo de 24h vencido sin llegada del conductor al almacén. Reembolso automático aplicado.']
+      );
+      if (ord.client_user_id) {
+        const cNotif = await db.query(
+          `INSERT INTO system_notifications (user_id, role_target, title, message, type, reference_id)
+           VALUES ($1, NULL, $2, $3, 'SUCCESS', $4) RETURNING *`,
+          [
+            ord.client_user_id,
+            `Reembolso Automático · ${ord.tracking_number}`,
+            'El conductor no se presentó en 24h. Se aprobó tu reembolso automáticamente.',
+            ord.tracking_number
+          ]
+        );
+        if (io && cNotif.rows[0]) io.emit('notification:new', cNotif.rows[0]);
+      }
+    }
+  } catch (e) {
+    console.warn('[autoExpireOverdueDisputes]', e.message);
+  }
+};
+
 const getAllOrders = async (req, res) => {
   try {
+    await autoExpireOverdueDisputes(req.app.get('io'));
     const { status, driver_id, unassigned, limit = 50 } = req.query;
     let queryText = `
       SELECT o.*, 
@@ -646,6 +690,7 @@ const claimOrder = async (req, res) => {
 
 const getMyOrders = async (req, res) => {
   try {
+    await autoExpireOverdueDisputes(req.app.get('io'));
     const userId = req.user.id;
     const userPhone = req.user.phone || '';
     const userName = req.user.full_name || '';
@@ -833,15 +878,25 @@ const submitOrderFeedback = async (req, res) => {
            client_feedback = $4,
            client_feedback_at = NOW(),
            is_disputed = $5,
+           dispute_status = CASE
+             WHEN $5 THEN 'OPEN'
+             WHEN dispute_status = 'OPEN' THEN 'NONE'
+             ELSE COALESCE(dispute_status, 'NONE')
+           END,
            dispute_reason = $6,
            dispute_lat = $7,
            dispute_lng = $8,
-           disputed_at = CASE WHEN $5 THEN NOW() ELSE NULL END,
+           disputed_at = CASE WHEN $5 THEN NOW() ELSE disputed_at END,
            dispute_trail = CASE WHEN $5 THEN $9::jsonb ELSE dispute_trail END,
+           driver_arrived_warehouse_at = CASE WHEN $5 THEN NULL ELSE driver_arrived_warehouse_at END,
+           dispute_proof_image = CASE WHEN $5 THEN NULL ELSE dispute_proof_image END,
+           dispute_resolution_notes = CASE WHEN $5 THEN NULL ELSE dispute_resolution_notes END,
+           client_choice = CASE WHEN $5 THEN NULL ELSE client_choice END,
+           dispute_resolved_at = CASE WHEN $5 THEN NULL ELSE dispute_resolved_at END,
            updated_at = NOW()
        WHERE tracking_number = $10
        RETURNING id, tracking_number, status, client_confirmed_received, client_recipient_relationship,
-                 client_rating, client_feedback, client_feedback_at, is_disputed, dispute_reason,
+                 client_rating, client_feedback, client_feedback_at, is_disputed, dispute_status, dispute_reason,
                  dispute_lat, dispute_lng, disputed_at, dispute_trail, driver_return_ack`,
       [
         !isDispute && confirmed_by_client !== undefined ? Boolean(confirmed_by_client) : !isDispute,
@@ -1292,6 +1347,255 @@ const getUnifiedAuditLogs = async (req, res) => {
   }
 };
 
+// Marcar manualmente que el conductor llegó al almacén
+const markDriverArrivedWarehouse = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const upd = await db.query(
+      `UPDATE orders
+       SET driver_arrived_warehouse_at = COALESCE(driver_arrived_warehouse_at, NOW()),
+           dispute_status = 'DRIVER_AT_WAREHOUSE',
+           driver_return_ack = true,
+           driver_return_ack_at = COALESCE(driver_return_ack_at, NOW()),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, tracking_number, driver_arrived_warehouse_at, dispute_status`,
+      [id]
+    );
+    if (upd.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Orden no encontrada.' });
+    }
+    const ord = upd.rows[0];
+    const notif = await db.query(
+      `INSERT INTO system_notifications (role_target, title, message, type, reference_id)
+       VALUES ('ADMIN', $1, $2, 'WARNING', $3) RETURNING *`,
+      [
+        `Conductor en Almacén · ${ord.tracking_number}`,
+        `El conductor de la guía ${ord.tracking_number} reportó su llegada al Almacén Central para resolver la disputa.`,
+        ord.tracking_number
+      ]
+    );
+    if (req.app.get('io')) {
+      if (notif.rows[0]) req.app.get('io').emit('notification:new', notif.rows[0]);
+      req.app.get('io').emit('dispute:driver_at_warehouse', {
+        order_id: ord.id,
+        tracking_number: ord.tracking_number,
+        arrived_at: ord.driver_arrived_warehouse_at
+      });
+    }
+    return res.status(200).json({ success: true, order: ord });
+  } catch (err) {
+    console.error('[OrderController.markDriverArrivedWarehouse Error]', err);
+    return res.status(500).json({ success: false, message: 'Error al registrar llegada al almacén.', error: err.message });
+  }
+};
+
+// Resolución de disputa por Admin: Con pruebas (elimina calificación 1★), habilitar elección Cliente o reembolso 24h
+const resolveDisputeOrder = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { resolution_type, proof_image, notes } = req.body;
+
+    if (!['PROOF_VERIFIED', 'OFFER_CLIENT_CHOICE', 'AUTO_REFUND'].includes(resolution_type)) {
+      return res.status(400).json({ success: false, message: 'Tipo de resolución inválido.' });
+    }
+
+    if (resolution_type === 'PROOF_VERIFIED' && !proof_image) {
+      return res.status(400).json({
+        success: false,
+        message: 'Debes adjuntar la prueba/evidencia de entrega para cerrar el caso como entregado.'
+      });
+    }
+
+    let query;
+    let params;
+    let logStatus;
+    let clientTitle;
+    let clientMsg;
+
+    if (resolution_type === 'PROOF_VERIFIED') {
+      // Elimina la calificación automática de 1 estrella y marca como resuelto con prueba
+      query = `
+        UPDATE orders
+        SET is_disputed = false,
+            status = 'DELIVERED',
+            dispute_status = 'RESOLVED_PROOF',
+            dispute_proof_image = $1,
+            dispute_resolution_notes = $2,
+            dispute_resolved_at = NOW(),
+            client_confirmed_received = true,
+            client_recipient_relationship = 'SELF',
+            client_rating = NULL,
+            client_feedback = NULL,
+            client_feedback_at = NULL,
+            updated_at = NOW()
+        WHERE id = $3
+        RETURNING *`;
+      params = [proof_image, notes?.trim() || 'Despacho verificó pruebas válidas de entrega.', id];
+      logStatus = 'RESOLVED_PROOF';
+      clientTitle = 'Caso Resuelto con Evidencia';
+      clientMsg = 'Despacho verificó las pruebas de entrega de tu pedido. Se retiró el reporte negativo y ya puedes consultar la evidencia.';
+    } else if (resolution_type === 'OFFER_CLIENT_CHOICE') {
+      query = `
+        UPDATE orders
+        SET is_disputed = false,
+            dispute_status = 'AWAITING_CLIENT_CHOICE',
+            dispute_resolution_notes = $1,
+            dispute_resolved_at = NOW(),
+            updated_at = NOW()
+        WHERE id = $2
+        RETURNING *`;
+      params = [notes?.trim() || 'Caso atendido en almacén. El cliente puede elegir entre reenvío o reembolso.', id];
+      logStatus = 'AWAITING_CLIENT_CHOICE';
+      clientTitle = 'Caso Atendido · Elige Reenvío o Reembolso';
+      clientMsg = 'Tu reporte fue atendido en Almacén Central. Entra a Mis Compras para elegir si deseas reenvío o reembolso.';
+    } else {
+      query = `
+        UPDATE orders
+        SET is_disputed = false,
+            dispute_status = 'EXPIRED_REFUND',
+            client_choice = 'REFUND',
+            dispute_resolution_notes = $1,
+            dispute_resolved_at = NOW(),
+            updated_at = NOW()
+        WHERE id = $2
+        RETURNING *`;
+      params = [notes?.trim() || 'Reembolso aprobado por vencimiento de plazo de 24 horas.', id];
+      logStatus = 'EXPIRED_REFUND';
+      clientTitle = 'Reembolso Aprobado (Plazo 24h)';
+      clientMsg = 'El conductor no se presentó en el plazo de 1 día. Se aprobó tu reembolso y ya puedes calificar la atención.';
+    }
+
+    const upd = await db.query(query, params);
+    if (upd.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Orden no encontrada.' });
+    }
+    const updatedOrder = upd.rows[0];
+
+    await db.query(
+      `INSERT INTO order_status_logs (order_id, previous_status, new_status, changed_by, notes)
+       VALUES ($1, 'DISPUTED', $2, $3, $4)`,
+      [id, logStatus, req.user?.id || null, updatedOrder.dispute_resolution_notes]
+    );
+
+    if (updatedOrder.client_user_id) {
+      const notif = await db.query(
+        `INSERT INTO system_notifications (user_id, role_target, title, message, type, reference_id)
+         VALUES ($1, NULL, $2, $3, 'SUCCESS', $4) RETURNING *`,
+        [
+          updatedOrder.client_user_id,
+          `${clientTitle} · ${updatedOrder.tracking_number}`,
+          clientMsg,
+          updatedOrder.tracking_number
+        ]
+      );
+      if (req.app.get('io') && notif.rows[0]) {
+        req.app.get('io').emit('notification:new', notif.rows[0]);
+      }
+    }
+
+    if (req.app.get('io')) {
+      req.app.get('io').emit('order:updated', updatedOrder);
+      req.app.get('io').emit('dispute:resolved', { order_id: id, dispute_status: updatedOrder.dispute_status });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Disputa resuelta correctamente.',
+      order: updatedOrder
+    });
+  } catch (err) {
+    console.error('[OrderController.resolveDisputeOrder Error]', err);
+    return res.status(500).json({ success: false, message: 'Error al resolver disputa.', error: err.message });
+  }
+};
+
+// Elección del cliente tras resolución (Reenvío o Reembolso)
+const submitDisputeClientChoice = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { choice } = req.body;
+    if (!['RESEND', 'REFUND'].includes(choice)) {
+      return res.status(400).json({ success: false, message: 'Elección inválida (RESEND o REFUND).' });
+    }
+
+    const existing = await db.query('SELECT * FROM orders WHERE id = $1', [id]);
+    if (existing.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Orden no encontrada.' });
+    }
+    const ord = existing.rows[0];
+    if (String(ord.client_user_id) !== String(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'No autorizado para decidir sobre esta orden.' });
+    }
+
+    let upd;
+    if (choice === 'RESEND') {
+      upd = await db.query(
+        `UPDATE orders
+         SET status = 'PENDING',
+             assigned_driver_id = NULL,
+             is_disputed = false,
+             dispute_status = 'RESEND_REQUESTED',
+             client_choice = 'RESEND',
+             near_notified_at = NULL,
+             delivered_at = NULL,
+             signature_data = NULL,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [id]
+      );
+    } else {
+      upd = await db.query(
+        `UPDATE orders
+         SET is_disputed = false,
+             dispute_status = 'REFUNDED',
+             client_choice = 'REFUND',
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [id]
+      );
+    }
+
+    const updatedOrder = upd.rows[0];
+    await db.query(
+      `INSERT INTO order_status_logs (order_id, previous_status, new_status, changed_by, notes)
+       VALUES ($1, 'AWAITING_CLIENT_CHOICE', $2, $3, $4)`,
+      [
+        id,
+        choice === 'RESEND' ? 'RESEND_REQUESTED' : 'REFUNDED',
+        req.user.id,
+        choice === 'RESEND' ? 'Cliente solicitó reenvío del pedido.' : 'Cliente solicitó reembolso del pedido.'
+      ]
+    );
+
+    const adminNotif = await db.query(
+      `INSERT INTO system_notifications (role_target, title, message, type, reference_id)
+       VALUES ('ADMIN', $1, $2, 'INFO', $3) RETURNING *`,
+      [
+        choice === 'RESEND' ? `Reenvío Solicitado · ${ord.tracking_number}` : `Reembolso Solicitado · ${ord.tracking_number}`,
+        `${ord.client_name} eligió ${choice === 'RESEND' ? 'el REENVÍO de su pedido' : 'el REEMBOLSO total'} tras resolver la disputa.`,
+        ord.tracking_number
+      ]
+    );
+
+    if (req.app.get('io')) {
+      req.app.get('io').emit('order:updated', updatedOrder);
+      if (adminNotif.rows[0]) req.app.get('io').emit('notification:new', adminNotif.rows[0]);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: choice === 'RESEND' ? 'Reenvío programado en Despacho Central.' : 'Reembolso confirmado.',
+      order: updatedOrder
+    });
+  } catch (err) {
+    console.error('[OrderController.submitDisputeClientChoice Error]', err);
+    return res.status(500).json({ success: false, message: 'Error al registrar elección.', error: err.message });
+  }
+};
+
 module.exports = {
   getAllOrders,
   createOrder,
@@ -1305,5 +1609,8 @@ module.exports = {
   getProductCatalogStats,
   submitDisputePeerTip,
   getDisputePeerTips,
-  acknowledgeReturnOrder
+  acknowledgeReturnOrder,
+  markDriverArrivedWarehouse,
+  resolveDisputeOrder,
+  submitDisputeClientChoice
 };

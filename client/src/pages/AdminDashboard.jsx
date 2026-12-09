@@ -9,7 +9,7 @@ import { PageHero } from '../components/UI/PageHero';
 import {
   Package, Truck, CheckCircle2, Clock, Play, Square,
   RefreshCw, ArrowUpRight, ArrowRight, Search, Filter, ShoppingBag,
-  AlertTriangle, ShieldAlert, MessageSquare, MapPin, X
+  AlertTriangle, ShieldAlert, MessageSquare, MapPin, X, Upload, CheckCircle
 } from 'lucide-react';
 
 export const AdminDashboard = () => {
@@ -26,6 +26,11 @@ export const AdminDashboard = () => {
   const [tipsModalOrder, setTipsModalOrder] = useState(null);
   const [tipsList, setTipsList] = useState([]);
   const [loadingTips, setLoadingTips] = useState(false);
+  const [resolveModalAlert, setResolveModalAlert] = useState(null);
+  const [resolveProofImage, setResolveProofImage] = useState('');
+  const [resolveNotes, setResolveNotes] = useState('');
+  const [resolvingDispute, setResolvingDispute] = useState(false);
+  const [resolveError, setResolveError] = useState(null);
   const { socket } = useSocket();
 
   const loadAll = async () => {
@@ -41,23 +46,23 @@ export const AdminDashboard = () => {
         setOrders(oRes.orders || []);
         // Extraer órdenes en disputa para mantener las alarmas rojas activas
         const disputed = (oRes.orders || []).filter(o => o.is_disputed);
-        if (disputed.length > 0) {
-          setDisputeAlerts(disputed.map(d => ({
-            order_id: d.id,
-            tracking_number: d.tracking_number,
-            client_name: d.client_name,
-            client_phone: d.client_phone,
-            driver_id: d.assigned_driver_id,
-            driver_name: d.driver_name || 'Conductor Asignado',
-            driver_phone: d.driver_phone,
-            driver_lat: d.dispute_lat ? Number(d.dispute_lat) : (d.dest_lat ? Number(d.dest_lat) : null),
-            driver_lng: d.dispute_lng ? Number(d.dispute_lng) : (d.dest_lng ? Number(d.dest_lng) : null),
-            reason: d.dispute_reason,
-            disputed_at: d.disputed_at,
-            dispute_trail: d.dispute_trail,
-            driver_return_ack: d.driver_return_ack
-          })));
-        }
+        setDisputeAlerts(disputed.map(d => ({
+          order_id: d.id,
+          tracking_number: d.tracking_number,
+          client_name: d.client_name,
+          client_phone: d.client_phone,
+          driver_id: d.assigned_driver_id,
+          driver_name: d.driver_name || 'Conductor Asignado',
+          driver_phone: d.driver_phone,
+          driver_lat: d.dispute_lat ? Number(d.dispute_lat) : (d.dest_lat ? Number(d.dest_lat) : null),
+          driver_lng: d.dispute_lng ? Number(d.dispute_lng) : (d.dest_lng ? Number(d.dest_lng) : null),
+          reason: d.dispute_reason,
+          disputed_at: d.disputed_at,
+          dispute_trail: d.dispute_trail,
+          driver_return_ack: d.driver_return_ack,
+          driver_arrived_warehouse_at: d.driver_arrived_warehouse_at,
+          dispute_status: d.dispute_status
+        })));
       }
       if (dRes.success) setDrivers(dRes.drivers || []);
       if (rRes.success && rRes.routes.length) setActiveRoute(rRes.routes[0]);
@@ -95,6 +100,16 @@ export const AdminDashboard = () => {
           a.order_id === ackData.order_id ? { ...a, driver_return_ack: true, acknowledged_at: ackData.acknowledged_at } : a
         ));
       });
+      socket.on('dispute:driver_at_warehouse', (whData) => {
+        setDisputeAlerts(prev => prev.map(a =>
+          a.order_id === whData.order_id
+            ? { ...a, driver_return_ack: true, driver_arrived_warehouse_at: whData.arrived_at, dispute_status: 'DRIVER_AT_WAREHOUSE' }
+            : a
+        ));
+      });
+      socket.on('dispute:resolved', (resData) => {
+        setDisputeAlerts(prev => prev.filter(a => a.order_id !== resData.order_id));
+      });
       socket.on('dispute:tip_received', (tipData) => {
         setTipsList(prev => [tipData, ...prev]);
       });
@@ -108,6 +123,8 @@ export const AdminDashboard = () => {
         socket.off('driver:status_updated');
         socket.off('alert:delivery_dispute');
         socket.off('driver:return_acknowledged');
+        socket.off('dispute:driver_at_warehouse');
+        socket.off('dispute:resolved');
         socket.off('dispute:tip_received');
       }
     };
@@ -234,7 +251,11 @@ export const AdminDashboard = () => {
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-bold text-rose-800 uppercase tracking-wider">¡Alerta Crítica: Entrega Disputada por Cliente!</span>
                 <span className="text-[10px] font-mono font-bold bg-rose-200 text-rose-900 px-2.5 py-0.5 rounded-full">{alt.tracking_number}</span>
-                {alt.driver_return_ack ? (
+                {alt.driver_arrived_warehouse_at || alt.dispute_status === 'DRIVER_AT_WAREHOUSE' ? (
+                  <span className="text-[10px] font-bold bg-emerald-600 text-white px-2.5 py-0.5 rounded-full">
+                    ¡Conductor ya llegó al Almacén Central!
+                  </span>
+                ) : alt.driver_return_ack ? (
                   <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full">
                     Conductor confirmó: En retorno a Almacén Central
                   </span>
@@ -279,12 +300,14 @@ export const AdminDashboard = () => {
             </button>
             <button
               onClick={() => {
-                setDisputeAlerts(prev => prev.filter((_, i) => i !== idx));
-                setSelectedDisputeTrail(null);
+                setResolveModalAlert(alt);
+                setResolveProofImage('');
+                setResolveNotes('');
+                setResolveError(null);
               }}
-              className="px-3.5 py-2 bg-white border border-rose-200 hover:bg-rose-100 text-rose-800 text-xs font-semibold rounded-xl transition"
+              className="px-3.5 py-2 bg-slate-950 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs"
             >
-              Atendido
+              Resolver Caso
             </button>
           </div>
         </div>
@@ -530,6 +553,173 @@ export const AdminDashboard = () => {
           </table>
         </div>
       </div>
+
+      {/* Modal de Resolución de Disputa */}
+      {resolveModalAlert && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative space-y-4 max-h-[90vh] overflow-y-auto">
+            <button
+              onClick={() => setResolveModalAlert(null)}
+              className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 p-1.5 rounded-full hover:bg-slate-100"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-orange-600">
+                Resolución de Disputa · {resolveModalAlert.tracking_number}
+              </span>
+              <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                Gestionar caso de {resolveModalAlert.client_name}
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                {resolveModalAlert.driver_arrived_warehouse_at || resolveModalAlert.dispute_status === 'DRIVER_AT_WAREHOUSE'
+                  ? 'El conductor ya se encuentra en el Almacén Central. Habla con él y elige cómo cerrar el caso.'
+                  : 'El conductor aún no registra llegada al Almacén Central.'}
+              </p>
+            </div>
+
+            {resolveError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                {resolveError}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-slate-700">Notas de resolución / conversación con el conductor</label>
+              <textarea
+                rows={2}
+                value={resolveNotes}
+                onChange={(e) => setResolveNotes(e.target.value)}
+                placeholder="Ej: Conductor presentó foto de entrega firmada en recepción / Se acordó reenvío..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs outline-none focus:border-orange-500 resize-none"
+              />
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="text-xs font-bold text-slate-900">1. ¿Tiene pruebas de que el paquete sí fue entregado?</div>
+              <label className="cursor-pointer flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-orange-300 bg-orange-50/70 hover:bg-orange-100/70 text-orange-700 text-xs font-bold">
+                <Upload className="w-4 h-4" />
+                <span>{resolveProofImage ? 'Cambiar foto/evidencia adjunta' : 'Subir foto o comprobante de entrega'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                      const img = new Image();
+                      img.onload = () => {
+                        const maxW = 900;
+                        const scale = Math.min(1, maxW / img.width);
+                        const c = document.createElement('canvas');
+                        c.width = Math.round(img.width * scale);
+                        c.height = Math.round(img.height * scale);
+                        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                        setResolveProofImage(c.toDataURL('image/jpeg', 0.82));
+                      };
+                      img.src = ev.target.result;
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+              {resolveProofImage && (
+                <img src={resolveProofImage} alt="Evidencia" className="w-full h-36 object-cover rounded-xl border border-slate-200" />
+              )}
+              <button
+                type="button"
+                disabled={resolvingDispute || !resolveProofImage}
+                onClick={async () => {
+                  setResolvingDispute(true);
+                  setResolveError(null);
+                  try {
+                    const res = await api.post(`/orders/${resolveModalAlert.order_id}/dispute/resolve`, {
+                      resolution_type: 'PROOF_VERIFIED',
+                      proof_image: resolveProofImage,
+                      notes: resolveNotes
+                    });
+                    if (res.success) {
+                      setDisputeAlerts(prev => prev.filter(a => a.order_id !== resolveModalAlert.order_id));
+                      setSelectedDisputeTrail(null);
+                      setResolveModalAlert(null);
+                      loadAll();
+                    }
+                  } catch (err) {
+                    setResolveError(err.message || 'Error al resolver con pruebas.');
+                  } finally {
+                    setResolvingDispute(false);
+                  }
+                }}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2"
+              >
+                <CheckCircle className="w-4 h-4" />
+                <span>Subir Pruebas, Eliminar 1★ y Cerrar Caso</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={resolvingDispute}
+                onClick={async () => {
+                  setResolvingDispute(true);
+                  setResolveError(null);
+                  try {
+                    const res = await api.post(`/orders/${resolveModalAlert.order_id}/dispute/resolve`, {
+                      resolution_type: 'OFFER_CLIENT_CHOICE',
+                      notes: resolveNotes
+                    });
+                    if (res.success) {
+                      setDisputeAlerts(prev => prev.filter(a => a.order_id !== resolveModalAlert.order_id));
+                      setSelectedDisputeTrail(null);
+                      setResolveModalAlert(null);
+                      loadAll();
+                    }
+                  } catch (err) {
+                    setResolveError(err.message || 'Error al habilitar elección del cliente.');
+                  } finally {
+                    setResolvingDispute(false);
+                  }
+                }}
+                className="py-2.5 px-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold"
+              >
+                Atendido · Dar Opción al Cliente (Reenvío / Reembolso)
+              </button>
+
+              <button
+                type="button"
+                disabled={resolvingDispute}
+                onClick={async () => {
+                  setResolvingDispute(true);
+                  setResolveError(null);
+                  try {
+                    const res = await api.post(`/orders/${resolveModalAlert.order_id}/dispute/resolve`, {
+                      resolution_type: 'AUTO_REFUND',
+                      notes: resolveNotes || 'Reembolso aprobado por incumplimiento / plazo 24h.'
+                    });
+                    if (res.success) {
+                      setDisputeAlerts(prev => prev.filter(a => a.order_id !== resolveModalAlert.order_id));
+                      setSelectedDisputeTrail(null);
+                      setResolveModalAlert(null);
+                      loadAll();
+                    }
+                  } catch (err) {
+                    setResolveError(err.message || 'Error al aplicar reembolso.');
+                  } finally {
+                    setResolvingDispute(false);
+                  }
+                }}
+                className="py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+              >
+                Reembolso Directo (Plazo 24h)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal de Aportes de la Flota para Órdenes en Disputa */}
       {tipsModalOrder && (

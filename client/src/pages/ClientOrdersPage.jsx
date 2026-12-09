@@ -103,7 +103,37 @@ export const ClientOrdersPage = () => {
 
   // Helper de estilos y colores temáticos por estado
   const getStatusTheme = (order) => {
-    if (order.is_disputed || order.client_recipient_relationship === 'NOT_RECEIVED') {
+    if (order.dispute_status === 'AWAITING_CLIENT_CHOICE') {
+      return {
+        cardBg: 'bg-orange-50/70 border-orange-300 ring-2 ring-orange-200/60',
+        badgeBg: 'bg-orange-600 text-white',
+        statusLabel: 'Caso Atendido · Elige Reenvío o Reembolso',
+        icon: <AlertTriangle className="w-4 h-4 text-orange-600" />,
+        accentText: 'text-orange-950',
+        dotColor: 'bg-orange-500 animate-pulse'
+      };
+    }
+    if (order.dispute_status === 'RESOLVED_PROOF') {
+      return {
+        cardBg: 'bg-emerald-50/60 border-emerald-300 shadow-xs',
+        badgeBg: 'bg-emerald-600 text-white',
+        statusLabel: 'Resuelto con Prueba de Entrega',
+        icon: <CheckCircle2 className="w-4 h-4 text-emerald-600" />,
+        accentText: 'text-emerald-950',
+        dotColor: 'bg-emerald-500'
+      };
+    }
+    if (order.dispute_status === 'REFUNDED' || order.dispute_status === 'EXPIRED_REFUND') {
+      return {
+        cardBg: 'bg-slate-50 border-slate-300 shadow-xs',
+        badgeBg: 'bg-slate-800 text-white',
+        statusLabel: order.dispute_status === 'EXPIRED_REFUND' ? 'Resuelto · Reembolso Automático (24h)' : 'Resuelto · Reembolso Aprobado',
+        icon: <CheckCircle2 className="w-4 h-4 text-emerald-600" />,
+        accentText: 'text-slate-900',
+        dotColor: 'bg-emerald-500'
+      };
+    }
+    if (order.is_disputed) {
       return {
         cardBg: 'bg-rose-50/60 border-rose-300 ring-2 ring-rose-200/60',
         badgeBg: 'bg-rose-600 text-white',
@@ -335,14 +365,84 @@ export const ClientOrdersPage = () => {
                   </div>
                 </div>
 
-                {/* Sección In-Line de Validación y Calificación para Entregados */}
-                {order.status === 'DELIVERED' && (
+                {/* Sección de Resolución de Disputa (Evidencia o Elección Reenvío / Reembolso) */}
+                {order.dispute_status && order.dispute_status !== 'NONE' && order.dispute_status !== 'OPEN' && (
+                  <div className="p-4 rounded-2xl bg-white border border-orange-200 space-y-3 text-xs shadow-2xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span>
+                          {order.dispute_status === 'AWAITING_CLIENT_CHOICE'
+                            ? 'Tu reporte fue atendido en Almacén Central. Elige cómo deseas resolverlo:'
+                            : order.dispute_status === 'RESOLVED_PROOF'
+                              ? 'Caso Resuelto: Despacho verificó pruebas válidas de entrega (se retiró el reporte de 1★).'
+                              : order.dispute_status === 'RESEND_REQUESTED'
+                                ? 'Reenvío programado: Tu pedido volvió a cola de despacho.'
+                                : 'Caso Resuelto: Reembolso aprobado.'}
+                        </span>
+                      </span>
+                    </div>
+
+                    {order.dispute_resolution_notes && (
+                      <p className="text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                        {order.dispute_resolution_notes}
+                      </p>
+                    )}
+
+                    {order.dispute_proof_image && (
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-bold text-slate-500 block">Prueba de Entrega Adjunta por Despacho:</span>
+                        <img
+                          src={order.dispute_proof_image}
+                          alt="Prueba de entrega"
+                          className="w-full max-w-sm h-40 object-cover rounded-xl border border-slate-200"
+                        />
+                      </div>
+                    )}
+
+                    {order.dispute_status === 'AWAITING_CLIENT_CHOICE' && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await api.post(`/orders/${order.id}/dispute/client-choice`, { choice: 'RESEND' });
+                              if (res.success) loadOrders();
+                            } catch (e) {
+                              alert(e.message || 'No se pudo procesar tu elección.');
+                            }
+                          }}
+                          className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shadow-xs transition"
+                        >
+                          Solicitar Reenvío del Pedido
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await api.post(`/orders/${order.id}/dispute/client-choice`, { choice: 'REFUND' });
+                              if (res.success) loadOrders();
+                            } catch (e) {
+                              alert(e.message || 'No se pudo procesar tu elección.');
+                            }
+                          }}
+                          className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-xs transition"
+                        >
+                          Solicitar Reembolso Total
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sección In-Line de Validación y Calificación para Entregados o Resueltos */}
+                {(order.status === 'DELIVERED' || ['RESOLVED_PROOF', 'RESEND_REQUESTED', 'REFUNDED', 'EXPIRED_REFUND'].includes(order.dispute_status)) && (
                   <div className="pt-3 border-t border-slate-200/90">
-                    {hasEvaluated ? (
+                    {hasEvaluated && !form.isOpen ? (
                       <div className="p-4 bg-white/95 border border-emerald-200 rounded-2xl space-y-2 text-xs shadow-2xs">
                         <div className="flex items-center justify-between flex-wrap gap-2">
                           <span className="font-bold flex items-center gap-1.5">
-                            {order.is_disputed || order.client_recipient_relationship === 'NOT_RECEIVED' ? (
+                            {order.is_disputed ? (
                               <>
                                 <ShieldAlert className="w-4 h-4 text-rose-600" />
                                 <span className="text-rose-700 font-bold">Reportado como NO Recibido (Auditoría Abierta)</span>
@@ -359,20 +459,32 @@ export const ClientOrdersPage = () => {
                             )}
                           </span>
 
-                          <div className="flex items-center gap-1">
-                            {[1, 2, 3, 4, 5].map((star) => (
-                              <Star
-                                key={star}
-                                className={`w-3.5 h-3.5 ${
-                                  star <= (order.client_rating || 5)
-                                    ? 'text-amber-400 fill-amber-400'
-                                    : 'text-slate-200'
-                                }`}
-                              />
-                            ))}
-                            <span className="text-slate-600 font-bold ml-1">
-                              {order.client_rating || 5}/5
-                            </span>
+                          <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <Star
+                                  key={star}
+                                  className={`w-3.5 h-3.5 ${
+                                    star <= (order.client_rating || 5)
+                                      ? 'text-amber-400 fill-amber-400'
+                                      : 'text-slate-200'
+                                  }`}
+                                />
+                              ))}
+                              <span className="text-slate-600 font-bold ml-1">
+                                {order.client_rating || 5}/5
+                              </span>
+                            </div>
+
+                            {['RESOLVED_PROOF', 'RESEND_REQUESTED', 'REFUNDED', 'EXPIRED_REFUND'].includes(order.dispute_status) && (
+                              <button
+                                type="button"
+                                onClick={() => updateFormState(order.id, { isOpen: true, receptionType: 'SELF', rating: 5 })}
+                                className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[11px] font-bold transition"
+                              >
+                                Cambiar Calificación
+                              </button>
+                            )}
                           </div>
                         </div>
 

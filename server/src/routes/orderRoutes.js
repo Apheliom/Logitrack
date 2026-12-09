@@ -13,7 +13,10 @@ const {
   getProductCatalogStats,
   submitDisputePeerTip,
   getDisputePeerTips,
-  acknowledgeReturnOrder
+  acknowledgeReturnOrder,
+  resolveDisputeOrder,
+  submitDisputeClientChoice,
+  markDriverArrivedWarehouse
 } = require('../controllers/orderController');
 const { verifyToken, requireRole } = require('../middleware/auth');
 
@@ -30,6 +33,9 @@ router.patch('/:id/claim', verifyToken, requireRole(['ADMIN', 'DRIVER']), claimO
 router.post('/:id/dispute-tip', verifyToken, requireRole(['ADMIN', 'DRIVER']), submitDisputePeerTip);
 router.get('/:id/dispute-tips', verifyToken, requireRole(['ADMIN', 'DRIVER']), getDisputePeerTips);
 router.post('/:id/ack-return', verifyToken, requireRole(['ADMIN', 'DRIVER']), acknowledgeReturnOrder);
+router.post('/:id/dispute/arrived-warehouse', verifyToken, requireRole(['ADMIN', 'DRIVER']), markDriverArrivedWarehouse);
+router.post('/:id/dispute/resolve', verifyToken, requireRole(['ADMIN']), resolveDisputeOrder);
+router.post('/:id/dispute/client-choice', verifyToken, submitDisputeClientChoice);
 
 router.get('/', verifyToken, getAllOrders);
 router.post('/', verifyToken, createOrder); // Permitir creación a clientes y admin

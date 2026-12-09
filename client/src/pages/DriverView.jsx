@@ -784,9 +784,15 @@ export const DriverView = () => {
           setOperationalStatus(data.status);
         }
       };
+      const handleDisputeResolved = (data) => {
+        setDisputeWarning((prev) => (prev && prev.order_id === data.order_id ? null : prev));
+        setPeerDisputeAlert((prev) => (prev && prev.order_id === data.order_id ? null : prev));
+        loadOrders();
+      };
       socket.on('alert:delivery_dispute', handleDispute);
       socket.on('driver:kyc_updated', handleKycUpdated);
       socket.on('driver:status_updated', handleDriverStatusUpdated);
+      socket.on('dispute:resolved', handleDisputeResolved);
 
       if (isConnected && driverId) {
         socket.emit('driver:online', { driver_id: driverId });
@@ -796,6 +802,7 @@ export const DriverView = () => {
         socket.off('alert:delivery_dispute', handleDispute);
         socket.off('driver:kyc_updated', handleKycUpdated);
         socket.off('driver:status_updated', handleDriverStatusUpdated);
+        socket.off('dispute:resolved', handleDisputeResolved);
       };
     }
   }, [socket, isConnected, driverId]);
@@ -1051,6 +1058,22 @@ export const DriverView = () => {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const res = await api.post(`/orders/${disputeWarning.order_id}/dispute/arrived-warehouse`, {});
+                  if (res.success) {
+                    setDisputeWarning((prev) => (prev ? { ...prev, driver_return_ack: true, driver_arrived_warehouse_at: true } : prev));
+                  }
+                } catch (_) {}
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition shadow-xs"
+            >
+              <Warehouse className="w-4 h-4" />
+              <span>{disputeWarning.driver_arrived_warehouse_at ? 'Llegada al Almacén Reportada' : 'Ya llegué al Almacén Central'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
