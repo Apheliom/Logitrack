@@ -13,6 +13,7 @@ import { DriverView } from './pages/DriverView';
 import { CustomerStorePage } from './pages/CustomerStorePage';
 import { ClientOrdersPage } from './pages/ClientOrdersPage';
 import { PublicTrackingPage } from './pages/PublicTrackingPage';
+import { ProfilePage } from './pages/ProfilePage';
 
 // Componente para Proteger Rutas
 const ProtectedRoute = ({ children, allowedRoles = [] }) => {
@@ -106,6 +107,16 @@ export function App() {
                   element={
                     <ProtectedRoute allowedRoles={['ADMIN']}>
                       <AdminProductsPage />
+                    </ProtectedRoute>
+                  }
+                />
+
+                {/* Perfil de Usuario (Todos los roles autenticados) */}
+                <Route
+                  path="/profile"
+                  element={
+                    <ProtectedRoute allowedRoles={['ADMIN', 'DRIVER', 'CLIENT']}>
+                      <ProfilePage />
                     </ProtectedRoute>
                   }
                 />

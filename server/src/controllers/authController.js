@@ -161,6 +161,7 @@ const login = async (req, res) => {
 
     const result = await db.query(
       `SELECT u.id, u.email, u.password_hash, u.full_name, u.role, u.phone, u.is_active,
+              u.avatar_url, u.bio, u.default_address,
               u.kyc_status, u.kyc_notes,
               d.id AS driver_id, d.vehicle_type, d.license_plate, d.status AS driver_status,
               d.kyc_status AS driver_kyc_status
@@ -226,6 +227,9 @@ const login = async (req, res) => {
         full_name: user.full_name,
         role: user.role,
         phone: user.phone,
+        avatar_url: user.avatar_url,
+        bio: user.bio,
+        default_address: user.default_address,
         kyc_status: user.driver_kyc_status || user.kyc_status || 'UNVERIFIED',
         kyc_notes: user.kyc_notes,
         driver_id: user.driver_id,
@@ -247,7 +251,7 @@ const login = async (req, res) => {
 const getMe = async (req, res) => {
   try {
     const result = await db.query(
-      `SELECT u.id, u.email, u.full_name, u.role, u.phone, u.created_at,
+      `SELECT u.id, u.email, u.full_name, u.role, u.phone, u.avatar_url, u.bio, u.default_address, u.created_at,
               COALESCE(d.kyc_status, u.kyc_status, 'UNVERIFIED') AS kyc_status,
               COALESCE(d.kyc_notes, u.kyc_notes) AS kyc_notes,
               d.id AS driver_id, d.vehicle_type, d.license_plate, d.current_lat, d.current_lng, d.status AS driver_status
@@ -328,9 +332,156 @@ const submitKYC = async (req, res) => {
   }
 };
 
+const updateProfile = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const {
+      full_name,
+      phone,
+      bio,
+      avatar_url,
+      default_address,
+      vehicle_type,
+      license_plate
+    } = req.body;
+
+    if (!full_name || !full_name.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'El nombre completo es obligatorio.'
+      });
+    }
+
+    const allowedVehicles = ['MOTORCYCLE', 'VAN', 'TRUCK', 'BICYCLE', 'MOTO', 'CAR', 'BIKE'];
+    const normalizedVehicle = vehicle_type ? vehicle_type.toUpperCase().trim() : null;
+    if (normalizedVehicle && !allowedVehicles.includes(normalizedVehicle)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Tipo de vehículo no válido.'
+      });
+    }
+
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const hasAvatarField = Object.prototype.hasOwnProperty.call(req.body, 'avatar_url');
+
+      await client.query(
+        `UPDATE users
+         SET full_name = $1,
+             phone = $2,
+             bio = $3,
+             avatar_url = CASE WHEN $7 THEN $4 ELSE avatar_url END,
+             default_address = $5
+         WHERE id = $6`,
+        [
+          full_name.trim(),
+          phone ? phone.trim() : null,
+          bio ? bio.trim() : null,
+          hasAvatarField ? (avatar_url || null) : null,
+          default_address ? default_address.trim() : null,
+          userId,
+          hasAvatarField
+        ]
+      );
+
+      if (req.user.role === 'DRIVER') {
+        await client.query(
+          `UPDATE drivers
+           SET vehicle_type = COALESCE($1, vehicle_type),
+               license_plate = COALESCE($2, license_plate)
+           WHERE user_id = $3`,
+          [
+            normalizedVehicle,
+            license_plate ? license_plate.trim().toUpperCase() : null,
+            userId
+          ]
+        );
+      }
+
+      const updated = await client.query(
+        `SELECT u.id, u.email, u.full_name, u.role, u.phone, u.avatar_url, u.bio, u.default_address, u.created_at,
+                COALESCE(d.kyc_status, u.kyc_status, 'UNVERIFIED') AS kyc_status,
+                COALESCE(d.kyc_notes, u.kyc_notes) AS kyc_notes,
+                d.id AS driver_id, d.vehicle_type, d.license_plate, d.current_lat, d.current_lng, d.status AS driver_status
+         FROM users u
+         LEFT JOIN drivers d ON d.user_id = u.id
+         WHERE u.id = $1`,
+        [userId]
+      );
+
+      await client.query('COMMIT');
+
+      return res.status(200).json({
+        success: true,
+        message: 'Perfil actualizado correctamente.',
+        user: updated.rows[0]
+      });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  } catch (err) {
+    console.error('[AuthController.updateProfile Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al actualizar el perfil.',
+      error: err.message
+    });
+  }
+};
+
+const changePassword = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { current_password, new_password } = req.body;
+
+    if (!current_password || !new_password || new_password.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Debes indicar tu contraseña actual y una nueva contraseña de al menos 6 caracteres.'
+      });
+    }
+
+    const userRes = await db.query('SELECT password_hash FROM users WHERE id = $1', [userId]);
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Usuario no encontrado.' });
+    }
+
+    const isMatch = await bcrypt.compare(current_password, userRes.rows[0].password_hash);
+    if (!isMatch) {
+      return res.status(401).json({
+        success: false,
+        message: 'La contraseña actual es incorrecta.'
+      });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const newHash = await bcrypt.hash(new_password, salt);
+    await db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [newHash, userId]);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Contraseña actualizada correctamente.'
+    });
+  } catch (err) {
+    console.error('[AuthController.changePassword Error]', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Error al cambiar la contraseña.',
+      error: err.message
+    });
+  }
+};
+
 module.exports = {
   register,
   login,
   getMe,
-  submitKYC
+  submitKYC,
+  updateProfile,
+  changePassword
 };

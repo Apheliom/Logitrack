@@ -62,6 +62,9 @@ const ensureColumns = async () => {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_submitted_at TIMESTAMPTZ;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_verified_at TIMESTAMPTZ;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_notes TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS default_address TEXT;
 
       ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(20) DEFAULT 'UNVERIFIED';
       ALTER TABLE drivers ADD COLUMN IF NOT EXISTS kyc_document_front TEXT;

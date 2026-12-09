@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { LogiTrackLogo } from '../components/Brand/LogiTrackLogo';
 import { Mail, Lock, ArrowRight, Zap, Shield, Navigation, UserCheck } from 'lucide-react';
@@ -11,6 +11,15 @@ export const LoginPage = () => {
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirectPath = searchParams.get('redirect');
+  const checkoutFlag = searchParams.get('checkout');
+  const safeRedirect = redirectPath && redirectPath.startsWith('/')
+    ? `${redirectPath}${checkoutFlag === '1' ? '?checkout=1' : ''}`
+    : null;
+  const registerLink = redirectPath
+    ? `/register?redirect=${encodeURIComponent(redirectPath)}${checkoutFlag === '1' ? '&checkout=1' : ''}`
+    : '/register';
 
   const doLogin = async (e, demoEmail, demoPass) => {
     if (e) e.preventDefault();
@@ -20,7 +29,9 @@ export const LoginPage = () => {
     setLoading(true);
     try {
       const user = await login(resolvedEmail, resolvedPass);
-      if (user.role === 'ADMIN') {
+      if (safeRedirect) {
+        navigate(safeRedirect, { replace: true });
+      } else if (user.role === 'ADMIN') {
         navigate('/admin');
       } else if (user.role === 'DRIVER') {
         navigate('/driver');
@@ -202,7 +213,7 @@ export const LoginPage = () => {
 
           <p className="text-center text-xs text-slate-500">
             ¿Deseas una nueva cuenta?{' '}
-            <Link to="/register" className="font-bold text-orange-600 hover:text-orange-700 hover:underline">
+            <Link to={registerLink} className="font-bold text-orange-600 hover:text-orange-700 hover:underline">
               Crear cuenta de cliente
             </Link>
           </p>

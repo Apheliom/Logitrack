@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { LogiTrackLogo } from './Brand/LogiTrackLogo';
 import { NotificationMenu } from './Notifications/NotificationMenu';
-import { LogOut, Radio, Package, Navigation, LayoutDashboard, ShoppingBag, BarChart3, ClipboardList, Truck } from 'lucide-react';
+import { LogOut, Radio, Package, Navigation, LayoutDashboard, ShoppingBag, BarChart3, ClipboardList, Truck, User } from 'lucide-react';
 
 export const Navbar = () => {
   const { user, logout } = useAuth();
@@ -45,14 +45,22 @@ export const Navbar = () => {
       )}
 
       {user.role === 'DRIVER' && (
-        <NavLink to="/driver" icon={Navigation} label="Terminal de Rutas" compact={compact} expand={compact} />
+        <>
+          <NavLink to="/driver" icon={Navigation} label="Terminal de Rutas" compact={compact} expand={compact} />
+          <NavLink to="/profile" icon={User} label="Mi Perfil" compact={compact} expand={compact} />
+        </>
       )}
 
       {user.role === 'CLIENT' && (
         <>
           <NavLink to="/store" icon={ShoppingBag} label="Catálogo Express" compact={compact} expand={compact} />
           <NavLink to="/client/my-orders" icon={ClipboardList} label="Mis Compras" compact={compact} expand={compact} />
+          <NavLink to="/profile" icon={User} label="Mi Perfil" compact={compact} expand={compact} />
         </>
+      )}
+
+      {user.role === 'ADMIN' && (
+        <NavLink to="/profile" icon={User} label="Perfil" compact={compact} />
       )}
     </>
   );
@@ -82,17 +90,27 @@ export const Navbar = () => {
 
           {/* User profile */}
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-orange-600 to-amber-500 text-white flex items-center justify-center font-bold text-xs shadow-xs ring-2 ring-orange-500/20">
-              {user.full_name?.charAt(0) || 'U'}
-            </div>
-            <div className="hidden lg:block text-left">
-              <div className="text-xs font-semibold text-white leading-tight truncate max-w-[200px]">
-                {user.full_name}
+            <Link
+              to="/profile"
+              className="flex items-center gap-2 rounded-xl px-1.5 py-1 hover:bg-slate-900 transition-colors"
+              title="Abrir Mi Perfil"
+            >
+              <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-tr from-orange-600 to-amber-500 text-white flex items-center justify-center font-bold text-xs shadow-xs ring-2 ring-orange-500/20 shrink-0">
+                {user.avatar_url ? (
+                  <img src={user.avatar_url} alt={user.full_name} className="w-full h-full object-cover" />
+                ) : (
+                  user.full_name?.charAt(0) || 'U'
+                )}
               </div>
-              <div className="text-[10px] text-orange-300 font-medium">
-                {user.role === 'ADMIN' ? 'Despacho Central' : user.role === 'DRIVER' ? 'Operador de Ruta' : 'Cliente Express'}
+              <div className="hidden lg:block text-left">
+                <div className="text-xs font-semibold text-white leading-tight truncate max-w-[200px]">
+                  {user.full_name}
+                </div>
+                <div className="text-[10px] text-orange-300 font-medium">
+                  {user.role === 'ADMIN' ? 'Despacho Central' : user.role === 'DRIVER' ? 'Operador de Ruta' : 'Cliente Express'}
+                </div>
               </div>
-            </div>
+            </Link>
 
             <button
               onClick={logout}

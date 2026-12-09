@@ -8,7 +8,8 @@ import {
   Trash2,
   ArrowRight,
   Database,
-  ShieldCheck
+  ShieldCheck,
+  LogIn
 } from 'lucide-react';
 
 export const CartDrawerModal = ({
@@ -157,10 +158,17 @@ export const CartDrawerModal = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Entrega protegida con rastreo GPS en vivo y firma digital.</span>
-            </div>
+            {isAuthenticated ? (
+              <div className="flex items-center gap-2 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Entrega protegida con rastreo GPS en vivo y firma digital.</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 text-[11px] text-orange-800 bg-orange-50 border border-orange-200 px-3 py-2 rounded-xl">
+                <LogIn className="w-4 h-4 text-orange-600 shrink-0" />
+                <span>Inicia sesión para finalizar tu compra. Este carrito se unirá automáticamente a tu cuenta.</span>
+              </div>
+            )}
 
             <div className="flex items-center gap-2">
               <button
@@ -176,7 +184,8 @@ export const CartDrawerModal = ({
                 onClick={onProceedToCheckout}
                 className="flex-1 py-3 px-4 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition flex items-center justify-center gap-2"
               >
-                <span>Confirmar Ubicación y Pagar</span>
+                {!isAuthenticated && <LogIn className="w-4 h-4" />}
+                <span>{isAuthenticated ? 'Confirmar Ubicación y Pagar' : 'Iniciar Sesión para Comprar'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

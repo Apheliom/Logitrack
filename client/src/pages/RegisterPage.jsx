@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { LogiTrackLogo } from '../components/Brand/LogiTrackLogo';
 import { KYCCaptureModal } from '../components/KYC/KYCCaptureModal';
@@ -44,6 +44,15 @@ export const RegisterPage = () => {
   const [loading, setLoading] = useState(false);
   const { register } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirectPath = searchParams.get('redirect');
+  const checkoutFlag = searchParams.get('checkout');
+  const safeRedirect = redirectPath && redirectPath.startsWith('/')
+    ? `${redirectPath}${checkoutFlag === '1' ? '?checkout=1' : ''}`
+    : null;
+  const loginLink = redirectPath
+    ? `/login?redirect=${encodeURIComponent(redirectPath)}${checkoutFlag === '1' ? '&checkout=1' : ''}`
+    : '/login';
 
   const set = (key, val) => setFormData(prev => ({ ...prev, [key]: val }));
 
@@ -80,7 +89,8 @@ export const RegisterPage = () => {
       };
 
       const user = await register(payload);
-      if (user.role === 'ADMIN') navigate('/admin');
+      if (safeRedirect) navigate(safeRedirect, { replace: true });
+      else if (user.role === 'ADMIN') navigate('/admin');
       else if (user.role === 'DRIVER') navigate('/driver');
       else navigate('/store');
     } catch (err) {
@@ -346,7 +356,7 @@ export const RegisterPage = () => {
 
           <p className="text-center text-xs text-slate-500">
             ¿Ya tienes cuenta creada?{' '}
-            <Link to="/login" className="text-orange-600 hover:text-orange-700 font-bold">
+            <Link to={loginLink} className="text-orange-600 hover:text-orange-700 font-bold">
               Iniciar Sesión
             </Link>
           </p>

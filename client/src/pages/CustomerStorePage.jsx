@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -17,7 +17,8 @@ import {
   Flame,
   Navigation,
   Eye,
-  Database
+  Database,
+  LogIn
 } from 'lucide-react';
 
 const GUEST_CART_KEY = 'logitrack_guest_cart';
@@ -26,6 +27,7 @@ export const CustomerStorePage = () => {
   const { user } = useAuth();
   const { socket } = useSocket();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [products, setProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
@@ -63,7 +65,8 @@ export const CustomerStorePage = () => {
       setCustomerData((prev) => ({
         ...prev,
         client_name: prev.client_name || user.full_name || '',
-        client_phone: prev.client_phone || user.phone || ''
+        client_phone: prev.client_phone || user.phone || '',
+        delivery_address: prev.delivery_address || user.default_address || ''
       }));
     }
   }, [user]);
@@ -107,7 +110,14 @@ export const CustomerStorePage = () => {
 
       const res = await api.get('/cart');
       if (res.success) {
-        setCartItems(res.items || []);
+        const mergedItems = res.items || [];
+        setCartItems(mergedItems);
+        if (searchParams.get('checkout') === '1') {
+          if (mergedItems.length > 0) {
+            setCheckoutOpen(true);
+          }
+          setSearchParams({}, { replace: true });
+        }
       }
     } catch (err) {
       console.warn('[Cart Sync Warning]', err.message);
@@ -343,6 +353,11 @@ export const CustomerStorePage = () => {
 
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
+    if (!user) {
+      setCheckoutOpen(false);
+      navigate('/login?redirect=/store&checkout=1');
+      return;
+    }
     if (totalItems === 0) {
       alert('Agrega al menos un producto a tu carrito de compras.');
       return;
@@ -414,18 +429,29 @@ export const CustomerStorePage = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => setCartOpen(true)}
-          className="flex items-center gap-2.5 px-6 py-3.5 bg-orange-600 hover:bg-orange-700 text-white rounded-2xl font-bold text-sm shadow-sm transition self-start md:self-auto"
-        >
-          <ShoppingBag className="w-4 h-4" />
-          <span>Mi Carrito ({totalItems})</span>
-          {totalPrice > 0 && (
-            <span className="bg-orange-800 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">
-              ${totalPrice.toFixed(2)}
-            </span>
+        <div className="flex flex-wrap items-center gap-3 self-start md:self-auto">
+          {!user && (
+            <Link
+              to="/login?redirect=/store"
+              className="flex items-center gap-2 px-4 py-3.5 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-sm shadow-sm transition"
+            >
+              <LogIn className="w-4 h-4 text-orange-400" />
+              <span>Iniciar Sesión</span>
+            </Link>
           )}
-        </button>
+          <button
+            onClick={() => setCartOpen(true)}
+            className="flex items-center gap-2.5 px-6 py-3.5 bg-orange-600 hover:bg-orange-700 text-white rounded-2xl font-bold text-sm shadow-sm transition"
+          >
+            <ShoppingBag className="w-4 h-4" />
+            <span>Mi Carrito ({totalItems})</span>
+            {totalPrice > 0 && (
+              <span className="bg-orange-800 px-2 py-0.5 rounded-lg text-xs font-mono font-bold">
+                ${totalPrice.toFixed(2)}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Estado de Persistencia del Carrito */}
@@ -595,6 +621,10 @@ export const CustomerStorePage = () => {
         onClearCart={clearEntireCart}
         onProceedToCheckout={() => {
           setCartOpen(false);
+          if (!user) {
+            navigate('/login?redirect=/store&checkout=1');
+            return;
+          }
           setCheckoutOpen(true);
         }}
         onInspectProduct={(item) => {
