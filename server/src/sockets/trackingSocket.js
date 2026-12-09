@@ -174,6 +174,18 @@ module.exports = (io) => {
               }
             }
 
+            // Guardar cada coordenada en el rastro forense de la orden en disputa para el Admin
+            if (row.is_disputed) {
+              await db.query(
+                `UPDATE orders
+                 SET dispute_trail = COALESCE(dispute_trail, '[]'::jsonb) || jsonb_build_array(
+                   jsonb_build_object('lat', $1::numeric, 'lng', $2::numeric, 'recorded_at', NOW()::text)
+                 )
+                 WHERE id = $3`,
+                [Number(data.lat), Number(data.lng), row.id]
+              );
+            }
+
             // Detección automática de llegada al Almacén Central (<= 120m) cuando tiene entrega disputada
             if (row.is_disputed && !row.driver_arrived_warehouse_at) {
               const distWh = haversineMeters(data.lat, data.lng, WAREHOUSE.lat, WAREHOUSE.lng);

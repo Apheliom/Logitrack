@@ -183,6 +183,11 @@ export const DriverView = () => {
   const [simActiveOrder, setSimActiveOrder] = useState(null);
   const [selectedSimOrderId, setSelectedSimOrderId] = useState('');
   const [detourBanner, setDetourBanner] = useState(null); // { status: 'recalculating' | 'recalculated', distanceOffMeters, durationSec, distanceMeters }
+  const [returnRoutePath, setReturnRoutePath] = useState([]);
+  const [loadingReturnRoute, setLoadingReturnRoute] = useState(false);
+  const [movingAwayAlert, setMovingAwayAlert] = useState(null);
+  const bestWarehouseDistRef = useRef(null);
+  const recalcInFlightRef = useRef(false);
   const [lastSimHadDetour, setLastSimHadDetour] = useState(false);
   const [geofenceAlertOrder, setGeofenceAlertOrder] = useState(null);
   const [kycModalMode, setKycModalMode] = useState(null); // 'selfie' | 'document_front' | 'document_back'
@@ -808,6 +813,87 @@ export const DriverView = () => {
   }, [socket, isConnected, driverId]);
 
   const activeCoords = simPosition || currentCoords || { lat: WAREHOUSE.lat, lng: WAREHOUSE.lng };
+
+  const generateWarehouseReturnRoute = async (originCoords, shouldScroll = true) => {
+    if (!originCoords?.lat || !originCoords?.lng) return;
+    try {
+      setLoadingReturnRoute(true);
+      const fast = await fetchFastestStreetRoute(originCoords, WAREHOUSE);
+      let pts = fast?.points || [];
+      if (pts.length < 2) {
+        pts = await fetchStreetRoutePoints([originCoords, WAREHOUSE]);
+      }
+      if (pts.length >= 2) {
+        setReturnRoutePath(pts);
+        const distWh = calculateDistanceMeters(originCoords, WAREHOUSE);
+        bestWarehouseDistRef.current = distWh;
+        setMovingAwayAlert(null);
+        if (socket && isConnected && driverId) {
+          socket.emit('driver:route_update', {
+            driver_id: driverId,
+            tracking_number: disputeWarning?.tracking_number || null,
+            points: pts
+          });
+        }
+      }
+      if (shouldScroll) {
+        const el = document.getElementById('driver-map-section');
+        if (el) el.scrollIntoView({ behavior: 'smooth' });
+      }
+    } finally {
+      setLoadingReturnRoute(false);
+    }
+  };
+
+  // Monitoreo continuo de desvío y alejamiento durante retorno al Almacén
+  useEffect(() => {
+    if (!disputeWarning) {
+      setReturnRoutePath([]);
+      setMovingAwayAlert(null);
+      bestWarehouseDistRef.current = null;
+      return;
+    }
+    if (returnRoutePath.length < 2 || !activeCoords?.lat || !activeCoords?.lng) return;
+
+    const distWh = calculateDistanceMeters(activeCoords, WAREHOUSE);
+    if (bestWarehouseDistRef.current === null || distWh < bestWarehouseDistRef.current) {
+      bestWarehouseDistRef.current = distWh;
+      setMovingAwayAlert(null);
+    } else if (distWh > bestWarehouseDistRef.current + 60) {
+      setMovingAwayAlert({
+        awayMeters: Math.round(distWh - bestWarehouseDistRef.current),
+        currentMeters: Math.round(distWh)
+      });
+    }
+
+    const offMeters = getMinDistanceToRouteMeters(activeCoords, returnRoutePath);
+    if (offMeters > 80 && !recalcInFlightRef.current) {
+      recalcInFlightRef.current = true;
+      setDetourBanner({ status: 'recalculating', distanceOffMeters: Math.round(offMeters) });
+      fetchFastestStreetRoute(activeCoords, WAREHOUSE)
+        .then((fast) => {
+          if (fast?.points?.length >= 2) {
+            setReturnRoutePath(fast.points);
+            setDetourBanner({
+              status: 'recalculated',
+              distanceOffMeters: Math.round(offMeters),
+              durationSec: fast.durationSec,
+              distanceMeters: fast.distanceMeters
+            });
+            if (socket && isConnected && driverId) {
+              socket.emit('driver:route_update', {
+                driver_id: driverId,
+                tracking_number: disputeWarning.tracking_number,
+                points: fast.points
+              });
+            }
+          }
+        })
+        .finally(() => {
+          recalcInFlightRef.current = false;
+        });
+    }
+  }, [disputeWarning?.order_id, activeCoords.lat, activeCoords.lng, returnRoutePath.length]);
   const livePendingWaypoints = assignedOrders
     .filter(o => o.dest_lat && o.dest_lng && o.status !== 'DELIVERED')
     .map(o => ({ lat: Number(o.dest_lat), lng: Number(o.dest_lng) }));
@@ -1076,14 +1162,12 @@ export const DriverView = () => {
 
             <button
               type="button"
-              onClick={() => {
-                const el = document.getElementById('driver-map-section');
-                if (el) el.scrollIntoView({ behavior: 'smooth' });
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs"
+              disabled={loadingReturnRoute}
+              onClick={() => generateWarehouseReturnRoute(activeCoords, true)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold rounded-xl transition shadow-xs"
             >
               <Navigation className="w-4 h-4 text-emerald-400" />
-              <span>Ver Ruta Interna de Retorno al Almacén</span>
+              <span>{loadingReturnRoute ? 'Calculando Ruta...' : 'Ver Ruta Interna de Retorno al Almacén'}</span>
             </button>
 
             {!disputeWarning.driver_return_ack && (
@@ -1366,6 +1450,15 @@ export const DriverView = () => {
           </div>
         )}
 
+        {movingAwayAlert && (
+          <div className="flex items-center gap-2.5 text-xs p-3 rounded-xl border border-rose-300 bg-rose-50 text-rose-900 font-semibold animate-pulse">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+            <span>
+              ¡Advertencia! Te estás alejando del Almacén Central (+{movingAwayAlert.awayMeters}m, distancia actual: {movingAwayAlert.currentMeters}m). Retoma la ruta; tu recorrido está siendo guardado para auditoría forense.
+            </span>
+          </div>
+        )}
+
         {simRunning && simActiveOrder && (
           <div className="flex items-center gap-2 text-xs text-orange-800 bg-orange-50 border border-orange-200 p-2.5 rounded-xl">
             <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse shrink-0" />
@@ -1434,15 +1527,19 @@ export const DriverView = () => {
               </Popup>
             </Marker>
 
-            {/* Si hay disputa activa, polilínea de retorno pericial */}
+            {/* Si hay disputa activa, ruta OSRM de retorno al Almacén Central */}
             {disputeWarning && (
-              <Polyline
-                positions={[
-                  [activeCoords.lat, activeCoords.lng],
-                  [WAREHOUSE.lat, WAREHOUSE.lng]
-                ]}
-                pathOptions={{ color: '#ef4444', weight: 4, dashArray: '6, 6' }}
-              />
+              returnRoutePath.length > 1 ? (
+                <UnifiedRouteLayer positions={returnRoutePath} />
+              ) : (
+                <Polyline
+                  positions={[
+                    [activeCoords.lat, activeCoords.lng],
+                    [WAREHOUSE.lat, WAREHOUSE.lng]
+                  ]}
+                  pathOptions={{ color: '#ef4444', weight: 4, dashArray: '6, 6' }}
+                />
+              )
             )}
 
             {/* Polilínea de Ruta Unificada (Simulación Almacén->Destino o Ruta Vial en Vivo) */}
