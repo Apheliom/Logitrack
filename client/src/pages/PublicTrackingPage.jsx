@@ -6,7 +6,15 @@ import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { LogiTrackLogo } from '../components/Brand/LogiTrackLogo';
 import { PageHero } from '../components/UI/PageHero';
-import { WAREHOUSE, useUnifiedRoute, UnifiedRouteLayer } from '../utils/routeUtils';
+import {
+  WAREHOUSE,
+  useUnifiedRoute,
+  UnifiedRouteLayer,
+  createDepotMarker,
+  createDriverMarker,
+  createStopMarker,
+  MapTelemetryBadge
+} from '../utils/routeUtils';
 import {
   Package,
   Truck,
@@ -67,68 +75,9 @@ const MapBoundsUpdater = ({ destCoords, driverCoords, routePositions }) => {
   return null;
 };
 
-const warehouseClientIcon = L.divIcon({
-  className: 'custom-client-warehouse-icon',
-  html: `<div style="width:34px;height:34px;background:#1e293b;border:2.5px solid white;border-radius:8px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(0,0,0,0.3);">
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>
-    </svg>
-  </div>`,
-  iconSize: [34, 34],
-  iconAnchor: [17, 34],
-  popupAnchor: [0, -34]
-});
-
-const destinationIcon = L.divIcon({
-  className: 'custom-destination-marker',
-  html: `
-    <div style="position: relative; width: 34px; height: 40px; filter: drop-shadow(0 3px 6px rgba(0,0,0,0.2));">
-      <svg viewBox="0 0 32 38" width="34" height="40" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M16 0C7.163 0 0 7.163 0 16c0 10.5 16 22 16 22s16-11.5 16-22C32 7.163 24.837 0 16 0z" fill="#ef4444"/>
-        <circle cx="16" cy="15" r="9" fill="#ffffff"/>
-        <circle cx="16" cy="15" r="4.5" fill="#ef4444"/>
-      </svg>
-    </div>
-  `,
-  iconSize: [34, 40],
-  iconAnchor: [17, 40]
-});
-
-const driverLiveIcon = L.divIcon({
-  className: 'custom-live-driver-marker',
-  html: `
-    <div style="position: relative; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center;">
-      <div style="
-        position: absolute;
-        inset: 0px;
-        border-radius: 9999px;
-        background: rgba(16, 185, 129, 0.25);
-        animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
-      "></div>
-      <div style="
-        position: relative;
-        width: 36px;
-        height: 36px;
-        border-radius: 9999px;
-        background: #ffffff;
-        border: 2.5px solid #10b981;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: 0 4px 10px rgba(0,0,0,0.15);
-      ">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="1" y="3" width="15" height="13" rx="2"/>
-          <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/>
-          <circle cx="5.5" cy="18.5" r="2.5"/>
-          <circle cx="18.5" cy="18.5" r="2.5"/>
-        </svg>
-      </div>
-    </div>
-  `,
-  iconSize: [42, 42],
-  iconAnchor: [21, 21]
-});
+const warehouseClientIcon = createDepotMarker();
+const destinationIcon = createStopMarker('', '#ea580c');
+const driverLiveIcon = createDriverMarker(true);
 
 export const PublicTrackingPage = () => {
   const { trackingNumber } = useParams();
@@ -529,7 +478,11 @@ export const PublicTrackingPage = () => {
                 </div>
               </div>
 
-              <div className="w-full h-[270px] sm:h-[360px] lg:h-[380px] rounded-2xl overflow-hidden border border-slate-200">
+              <div className="w-full h-[270px] sm:h-[360px] lg:h-[380px] rounded-3xl overflow-hidden border border-slate-200/90 shadow-card relative">
+                <MapTelemetryBadge
+                  title="Seguimiento en Vivo"
+                  subtitle="Ruta sincronizada con tu repartidor"
+                />
                 <MapContainer
                   center={[Number(order.dest_lat), Number(order.dest_lng)]}
                   zoom={14}

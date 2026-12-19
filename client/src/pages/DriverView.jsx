@@ -17,7 +17,11 @@ import {
   calculateDistanceMeters,
   getMinDistanceToRouteMeters,
   useUnifiedRoute,
-  UnifiedRouteLayer
+  UnifiedRouteLayer,
+  createDepotMarker,
+  createDriverMarker,
+  createStopMarker,
+  MapTelemetryBadge
 } from '../utils/routeUtils';
 import {
   Navigation,
@@ -51,45 +55,8 @@ import {
   FileText
 } from 'lucide-react';
 
-const warehouseIcon = L.divIcon({
-  className: 'custom-warehouse-icon',
-  html: `<div style="width:38px;height:38px;background:#1e293b;border:3px solid white;border-radius:8px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(0,0,0,0.35);">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>
-    </svg>
-  </div>`,
-  iconSize: [38, 38],
-  iconAnchor: [19, 38],
-  popupAnchor: [0, -38]
-});
-
-const driverIcon = L.divIcon({
-  className: 'custom-driver-on-route',
-  html: `<div style="position:relative;width:40px;height:40px;">
-    <div style="position:absolute;inset:0;background:rgba(16,185,129,0.25);border-radius:50%;animation:pulse 1.5s infinite;"></div>
-    <div style="position:relative;width:40px;height:40px;background:#059669;border:3px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(5,150,105,0.5);">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/>
-      </svg>
-    </div>
-  </div>`,
-  iconSize: [40, 40],
-  iconAnchor: [20, 40],
-  popupAnchor: [0, -40]
-});
-
-const stopIcon = L.divIcon({
-  className: 'custom-stop-icon',
-  html: `<div style="width:30px;height:36px;position:relative;filter:drop-shadow(0 2px 5px rgba(0,0,0,0.25));">
-    <svg viewBox="0 0 30 36" width="30" height="36" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M15 1C8.37 1 3 6.37 3 13c0 8.75 12 22 12 22S27 21.75 27 13C27 6.37 21.63 1 15 1z" fill="#ea580c" stroke="white" stroke-width="2"/>
-      <circle cx="15" cy="13" r="5" fill="white"/>
-    </svg>
-  </div>`,
-  iconSize: [30, 36],
-  iconAnchor: [15, 36],
-  popupAnchor: [0, -36]
-});
+const warehouseIcon = createDepotMarker();
+const driverIcon = createDriverMarker(true);
 
 // Ajusta el mapa para mostrar la ruta simulada (Almacén -> Destino) o la posición actual y paradas
 const DriverMapBounds = ({ waypoints, currentCoords, simRoutePath, simOrderId }) => {
@@ -843,11 +810,11 @@ export const DriverView = () => {
         const distWh = calculateDistanceMeters(originCoords, WAREHOUSE);
         bestWarehouseDistRef.current = distWh;
         setMovingAwayAlert(null);
-        if (socket && isConnected && driverId) {
-          socket.emit('driver:route_update', {
+        if (isConnected && driverId) {
+          sendDriverRoute({
             driver_id: driverId,
             tracking_number: disputeWarning?.tracking_number || null,
-            points: pts
+            route_path: pts
           });
         }
       }
@@ -895,11 +862,11 @@ export const DriverView = () => {
               durationSec: fast.durationSec,
               distanceMeters: fast.distanceMeters
             });
-            if (socket && isConnected && driverId) {
-              socket.emit('driver:route_update', {
+            if (isConnected && driverId) {
+              sendDriverRoute({
                 driver_id: driverId,
                 tracking_number: disputeWarning.tracking_number,
-                points: fast.points
+                route_path: fast.points
               });
             }
           }
@@ -999,6 +966,24 @@ export const DriverView = () => {
     [activeCoords, ...livePendingWaypoints],
     simRoutePath.length > 1 ? simRoutePath : null
   );
+
+  // Sincronizar ruta activa en tiempo real con Admin y Cliente cuando no hay simulación ni retorno activo
+  useEffect(() => {
+    if (!isConnected || !driverId || simModeRef.current || returnRoutePath.length > 1) return;
+    if (unifiedDriverRoute.length < 2) return;
+    const first = unifiedDriverRoute[0];
+    const last = unifiedDriverRoute[unifiedDriverRoute.length - 1];
+    const key = `${unifiedDriverRoute.length}-${Number(first[0]).toFixed(4)},${Number(first[1]).toFixed(4)}-${Number(last[0]).toFixed(4)},${Number(last[1]).toFixed(4)}`;
+    if (lastRouteBroadcastRef.current === key) return;
+    lastRouteBroadcastRef.current = key;
+    const firstOrder = assignedOrders.find((o) => o.status === 'IN_TRANSIT' || o.status === 'ASSIGNED');
+    sendDriverRoute({
+      driver_id: driverId,
+      order_id: firstOrder?.id || null,
+      tracking_number: firstOrder?.tracking_number || null,
+      route_path: unifiedDriverRoute.map(([lat, lng]) => ({ lat, lng }))
+    });
+  }, [isConnected, driverId, unifiedDriverRoute, returnRoutePath.length, assignedOrders]);
 
   // Mantener sincronizada la ruta en vivo con Admin y Cliente incluso fuera de simulación
   useEffect(() => {
@@ -1606,7 +1591,11 @@ export const DriverView = () => {
           </div>
         )}
 
-        <div id="driver-map-section" className="w-full h-[260px] sm:h-[320px] rounded-2xl overflow-hidden border border-slate-200 relative">
+        <div id="driver-map-section" className="w-full h-[260px] sm:h-[320px] rounded-3xl overflow-hidden border border-slate-200/90 shadow-card relative">
+          <MapTelemetryBadge
+            title={simRunning ? 'Simulación de Ruta' : 'Telemetría GPS en Vivo'}
+            subtitle="Sincronizado con Admin y Cliente"
+          />
           <MapContainer
             center={[activeCoords.lat, activeCoords.lng]}
             zoom={16}
@@ -1679,7 +1668,7 @@ export const DriverView = () => {
               <Marker
                 key={order.id}
                 position={[Number(order.dest_lat), Number(order.dest_lng)]}
-                icon={stopIcon}
+                icon={createStopMarker(idx + 1, order.status === 'DELIVERED' ? '#16a34a' : '#ea580c')}
               >
                 <Popup>
                   <div className="text-xs p-1">

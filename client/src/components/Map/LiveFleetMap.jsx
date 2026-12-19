@@ -2,7 +2,15 @@ import React, { useMemo, useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { useSocket } from '../../context/SocketContext';
-import { WAREHOUSE, useUnifiedRoute, UnifiedRouteLayer } from '../../utils/routeUtils';
+import {
+  WAREHOUSE,
+  useUnifiedRoute,
+  UnifiedRouteLayer,
+  createDepotMarker,
+  createDriverMarker,
+  createStopMarker,
+  MapTelemetryBadge
+} from '../../utils/routeUtils';
 
 const DriverUnifiedRouteLayer = ({ points, overrideRoute }) => {
   const positions = useUnifiedRoute(points, overrideRoute);
@@ -16,110 +24,6 @@ L.Icon.Default.mergeOptions({
   iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
   shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
 });
-
-// Marcadores vectoriales en SVG puro (CERO EMOJIS)
-const createStopMarker = (number, color = '#ea580c') => {
-  return L.divIcon({
-    className: 'custom-stop-marker',
-    html: `
-      <div style="position: relative; width: 32px; height: 38px; filter: drop-shadow(0 3px 6px rgba(0,0,0,0.18));">
-        <svg viewBox="0 0 32 38" width="32" height="38" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M16 0C7.163 0 0 7.163 0 16c0 10.5 16 22 16 22s16-11.5 16-22C32 7.163 24.837 0 16 0z" fill="${color}"/>
-          <circle cx="16" cy="15" r="10" fill="#ffffff"/>
-        </svg>
-        <span style="
-          position: absolute;
-          top: 7px;
-          left: 0;
-          width: 32px;
-          text-align: center;
-          font-family: 'Inter', system-ui, sans-serif;
-          font-size: 11px;
-          font-weight: 700;
-          color: ${color};
-        ">${number}</span>
-      </div>
-    `,
-    iconSize: [32, 38],
-    iconAnchor: [16, 38],
-    popupAnchor: [0, -36]
-  });
-};
-
-const createDriverMarker = (name = 'Conductor', status = 'ON_DELIVERY') => {
-  const isMoving = status === 'ON_DELIVERY';
-  const color = isMoving ? '#16a34a' : '#64748b';
-
-  return L.divIcon({
-    className: 'custom-driver-marker',
-    html: `
-      <div style="position: relative; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;">
-        ${isMoving ? `
-          <div style="
-            position: absolute;
-            inset: -4px;
-            border-radius: 9999px;
-            background: rgba(22, 163, 74, 0.25);
-            animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
-          "></div>
-        ` : ''}
-        <div style="
-          position: relative;
-          width: 34px;
-          height: 34px;
-          border-radius: 9999px;
-          background: #ffffff;
-          border: 2.5px solid ${color};
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          box-shadow: 0 4px 10px rgba(0,0,0,0.15);
-        ">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="1" y="3" width="15" height="13" rx="2"/>
-            <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/>
-            <circle cx="5.5" cy="18.5" r="2.5"/>
-            <circle cx="18.5" cy="18.5" r="2.5"/>
-          </svg>
-        </div>
-      </div>
-    `,
-    iconSize: [40, 40],
-    iconAnchor: [20, 20],
-    popupAnchor: [0, -22]
-  });
-};
-
-const createDepotMarker = () => {
-  return L.divIcon({
-    className: 'custom-depot-marker',
-    html: `
-      <div style="
-        width: 38px;
-        height: 38px;
-        border-radius: 12px;
-        background: #1e293b;
-        border: 2px solid #ffffff;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.22);
-      ">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 21h18"/>
-          <path d="M5 21V7l8-4v18"/>
-          <path d="M19 21V11l-6-4"/>
-          <path d="M9 9h1"/>
-          <path d="M9 13h1"/>
-          <path d="M9 17h1"/>
-        </svg>
-      </div>
-    `,
-    iconSize: [38, 38],
-    iconAnchor: [19, 19],
-    popupAnchor: [0, -22]
-  });
-};
 
 // Controlador dinámico del encuadre y zoom del mapa (evita re-centrar en cada ping para permitir paneo libre)
 const MapFocusController = ({ trailCoords, routePolyline, driverPoints, orderPoints }) => {
@@ -271,11 +175,15 @@ export const LiveFleetMap = ({
 
   const routePolyline = useMemo(() => {
     if (driverRouteGroups.length === 0) return null;
-    const g = driverRouteGroups[0];
-    if (g.overrideRoute && g.overrideRoute.length > 1) {
-      return g.overrideRoute.map(p => Array.isArray(p) ? p : [Number(p.lat), Number(p.lng)]);
+    const allPts = [];
+    for (const g of driverRouteGroups) {
+      if (g.overrideRoute && g.overrideRoute.length > 1) {
+        allPts.push(...g.overrideRoute.map(p => Array.isArray(p) ? p : [Number(p.lat), Number(p.lng)]));
+      } else {
+        allPts.push(...g.points.map(p => [p.lat, p.lng]));
+      }
     }
-    return g.points.map(p => [p.lat, p.lng]);
+    return allPts.length > 1 ? allPts : null;
   }, [driverRouteGroups]);
 
   const getStatusColor = (status) => {
@@ -294,15 +202,12 @@ export const LiveFleetMap = ({
   };
 
   return (
-    <div className="w-full h-[520px] rounded-2xl overflow-hidden border border-slate-200/80 shadow-sm bg-white relative">
-      {/* Banner flotante de Telemetría Real */}
-      <div className="absolute top-3 right-3 z-[400] bg-white/95 backdrop-blur-xs border border-slate-200 shadow-md rounded-2xl px-3.5 py-2 flex items-center gap-2 text-xs">
-        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-        <div className="leading-tight">
-          <span className="font-bold text-slate-900 block">Telemetría GPS en Vivo</span>
-          <span className="text-[10px] text-slate-500 font-medium">Ubicación real de dispositivos móviles</span>
-        </div>
-      </div>
+    <div className="w-full h-[320px] sm:h-[420px] lg:h-[520px] rounded-3xl overflow-hidden border border-slate-200/90 shadow-card bg-white relative">
+      {/* Banner flotante unificado Naranja Express */}
+      <MapTelemetryBadge
+        title="Telemetría GPS en Vivo"
+        subtitle="Rutas sincronizadas con Flota y Cliente"
+      />
 
       <MapContainer
         center={center}
@@ -497,7 +402,7 @@ export const LiveFleetMap = ({
             <Marker
               key={driver.id}
               position={[lat, lng]}
-              icon={createDriverMarker(driver.full_name, driver.status)}
+              icon={createDriverMarker(driver.status === 'ON_DELIVERY')}
             >
               <Popup>
                 <div className="p-1 text-slate-800">

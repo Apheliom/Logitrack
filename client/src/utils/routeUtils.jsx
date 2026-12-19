@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Polyline } from 'react-leaflet';
+import L from 'leaflet';
 
 // Almacén Central de Despacho — Cabudare Centro, Estado Lara
 export const WAREHOUSE = {
@@ -458,3 +459,114 @@ export const UnifiedRouteLayer = ({ positions = [] }) => {
     </>
   );
 };
+
+// Marcadores vectoriales unificados Naranja Express (Admin, Conductor y Cliente)
+export const createDepotMarker = () =>
+  L.divIcon({
+    className: 'custom-depot-marker',
+    html: `
+      <div style="
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        background: #0f172a;
+        border: 2.5px solid #ea580c;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 4px 12px rgba(15,23,42,0.28);
+      ">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 21h18"/>
+          <path d="M5 21V7l8-4v18"/>
+          <path d="M19 21V11l-6-4"/>
+          <path d="M9 9h1"/>
+          <path d="M9 13h1"/>
+          <path d="M9 17h1"/>
+        </svg>
+      </div>
+    `,
+    iconSize: [38, 38],
+    iconAnchor: [19, 19],
+    popupAnchor: [0, -22]
+  });
+
+export const createDriverMarker = (isMoving = true) => {
+  const color = isMoving ? '#10b981' : '#ea580c';
+  return L.divIcon({
+    className: 'custom-driver-marker',
+    html: `
+      <div style="position: relative; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center;">
+        ${isMoving ? `
+          <div style="
+            position: absolute;
+            inset: -2px;
+            border-radius: 9999px;
+            background: rgba(16, 185, 129, 0.25);
+            animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+          "></div>
+        ` : ''}
+        <div style="
+          position: relative;
+          width: 36px;
+          height: 36px;
+          border-radius: 9999px;
+          background: #ffffff;
+          border: 2.5px solid ${color};
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 4px 12px rgba(15,23,42,0.18);
+        ">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="1" y="3" width="15" height="13" rx="2"/>
+            <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/>
+            <circle cx="5.5" cy="18.5" r="2.5"/>
+            <circle cx="18.5" cy="18.5" r="2.5"/>
+          </svg>
+        </div>
+      </div>
+    `,
+    iconSize: [42, 42],
+    iconAnchor: [21, 21],
+    popupAnchor: [0, -22]
+  });
+};
+
+export const createStopMarker = (label = '', color = '#ea580c') =>
+  L.divIcon({
+    className: 'custom-stop-marker',
+    html: `
+      <div style="position: relative; width: 32px; height: 38px; filter: drop-shadow(0 3px 6px rgba(15,23,42,0.22));">
+        <svg viewBox="0 0 32 38" width="32" height="38" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M16 0C7.163 0 0 7.163 0 16c0 10.5 16 22 16 22s16-11.5 16-22C32 7.163 24.837 0 16 0z" fill="${color}"/>
+          <circle cx="16" cy="15" r="10" fill="#ffffff"/>
+          ${!label ? `<circle cx="16" cy="15" r="4.5" fill="${color}"/>` : ''}
+        </svg>
+        ${label ? `<span style="
+          position: absolute;
+          top: 7px;
+          left: 0;
+          width: 32px;
+          text-align: center;
+          font-family: 'Inter', system-ui, sans-serif;
+          font-size: 11px;
+          font-weight: 700;
+          color: ${color};
+        ">${label}</span>` : ''}
+      </div>
+    `,
+    iconSize: [32, 38],
+    iconAnchor: [16, 38],
+    popupAnchor: [0, -36]
+  });
+
+export const MapTelemetryBadge = ({ title = 'Telemetría GPS en Vivo', subtitle = 'Trayectoria sincronizada en tiempo real' }) => (
+  <div className="absolute top-3 right-3 z-[400] bg-slate-950/90 backdrop-blur-md border border-slate-700/80 text-white shadow-lg rounded-2xl px-3.5 py-2 flex items-center gap-2.5 text-xs pointer-events-none">
+    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+    <div className="leading-tight">
+      <span className="font-bold text-white block">{title}</span>
+      <span className="text-[10px] text-orange-200/90 font-medium">{subtitle}</span>
+    </div>
+  </div>
+);
