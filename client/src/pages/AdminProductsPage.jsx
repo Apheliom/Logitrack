@@ -303,7 +303,7 @@ export const AdminProductsPage = () => {
       <PageHero
         icon={Boxes}
         eyebrow="Almacén"
-        title="Inventario Maestro LogiTrack"
+        title="Inventario Maestro ShopTracker"
         subtitle="Gestiona SKUs, umbrales de reposición, costos y existencias sincronizadas automáticamente con cada compra en Tienda Express."
         actions={
           <>

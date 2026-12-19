@@ -6,7 +6,7 @@ import L from 'leaflet';
 export const WAREHOUSE = {
   lat: 10.0305,
   lng: -69.2635,
-  label: 'Almacén Central LogiTrack — Cabudare Centro'
+  label: 'Almacén Central ShopTracker — Cabudare Centro'
 };
 
 // Caché en memoria compartida para geometrías viales OSRM

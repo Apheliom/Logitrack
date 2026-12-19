@@ -300,7 +300,7 @@ export const ClientOrdersPage = () => {
                       </div>
                     ) : (
                       <p className="text-slate-800 font-medium">
-                        {order.delivery_notes || 'Despacho de Productos LogiTrack Express'}
+                        {order.delivery_notes || 'Despacho de Productos ShopTracker (ST)'}
                       </p>
                     )}
                     {order.total_amount && Number(order.total_amount) > 0 && (

@@ -87,7 +87,7 @@ export const LoginPage = () => {
         </div>
 
         <div className="relative z-10 text-[11px] text-orange-100/90 flex items-center justify-between border-t border-white/20 pt-4">
-          <span>LogiTrack Express · Telemetría & Despacho</span>
+          <span>ShopTracker (ST) · Telemetría & Despacho</span>
           <Link to="/store" className="font-bold text-white hover:underline">
             Ir a Tienda Express
           </Link>

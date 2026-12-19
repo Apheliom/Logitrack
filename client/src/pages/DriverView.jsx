@@ -1639,7 +1639,7 @@ export const DriverView = () => {
             <Marker position={[WAREHOUSE.lat, WAREHOUSE.lng]} icon={warehouseIcon}>
               <Popup>
                 <div className="text-xs p-1">
-                  <strong className="text-slate-900 block">Almacén Central LogiTrack</strong>
+                  <strong className="text-slate-900 block">Almacén Central ShopTracker</strong>
                   <span className="text-slate-500">Cabudare Centro</span>
                 </div>
               </Popup>

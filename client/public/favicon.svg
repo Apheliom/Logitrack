@@ -1,13 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#2563eb" />
-      <stop offset="50%" stop-color="#4f46e5" />
-      <stop offset="100%" stop-color="#0284c7" />
+    <linearGradient id="stBg" x1="8" y1="56" x2="56" y2="8" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ea580c"/>
+      <stop offset="55%" stop-color="#f97316"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="url(#bgGrad)" />
-  <path d="M32 10C22.059 10 14 18.059 14 28c0 13.5 18 26 18 26s18-12.5 18-26c0-9.941-8.059-18-18-18z" fill="#ffffff" />
-  <circle cx="32" cy="27" r="7" fill="#1d4ed8" />
-  <path d="M42 36l6 6m0 0l-3.5 3.5m3.5-3.5h-7" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#stBg)"/>
+  <rect x="6" y="6" width="52" height="52" rx="13" fill="#0f172a"/>
+  <path d="M24 21v-2a8 8 0 0 1 16 0v2" stroke="#f97316" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M16 22h32l2.4 25a4.5 4.5 0 0 1-4.5 5H18.1a4.5 4.5 0 0 1-4.5-5L16 22Z" fill="#ea580c"/>
+  <path d="M32 28a6.5 6.5 0 0 0-6.5 6.5c0 4.8 6.5 11.8 6.5 11.8s6.5-7 6.5-11.8A6.5 6.5 0 0 0 32 28Z" fill="#ffffff"/>
+  <circle cx="32" cy="34.5" r="2.4" fill="#f59e0b"/>
 </svg>

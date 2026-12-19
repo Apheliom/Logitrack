@@ -510,7 +510,7 @@ export const PublicTrackingPage = () => {
                     <Marker position={[WAREHOUSE.lat, WAREHOUSE.lng]} icon={warehouseClientIcon}>
                       <Popup>
                         <div className="text-xs p-1">
-                          <strong className="text-slate-900 block font-semibold">Almacén Central LogiTrack</strong>
+                          <strong className="text-slate-900 block font-semibold">Almacén Central ShopTracker</strong>
                           <span className="text-slate-600">Punto de despacho — Cabudare Centro</span>
                         </div>
                       </Popup>

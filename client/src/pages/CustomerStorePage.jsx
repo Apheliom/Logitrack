@@ -446,7 +446,7 @@ export const CustomerStorePage = () => {
       <PageHero
         icon={Sparkles}
         eyebrow="Tienda Express"
-        title="Catálogo Oficial LogiTrack"
+        title="Catálogo Oficial ShopTracker"
         subtitle="Stock en vivo descontado al instante, reseñas verificadas de compradores y entrega protegida con firma digital."
         meta={
           <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
